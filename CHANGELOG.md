@@ -4,7 +4,7 @@ All notable changes to Dernlerd, called Doggy Bag until 0.2, are documented here
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
-## [Unreleased]
+## [0.2] — 2026-12-17
 
 Doggy Bag becomes Dernlerd, a download manager for any link. Takeout keeps the rules it had.
 
@@ -18,6 +18,14 @@ Doggy Bag becomes Dernlerd, a download manager for any link. Takeout keeps the r
 - **The Takeout pane is hidden until you want it.** The toolbar's sidebar button shows it, and it opens by itself when Google wants you to sign in again. It is shown from the start when the list has Takeout parts.
 - **Files are saved to `Downloads/Dernlerd`**. Anyone coming from Doggy Bag keeps the folder they had, `Downloads/Takeout` unless they chose another, so that unfinished parts are found.
 - Other servers get no Google cookies, may start a file from zero up to 10 times rather than Google's 3, and fail with a message when they send a web page or ask for a password, rather than opening the Takeout pane.
+
+**Known limits**
+- It has been tested against a local stand-in that drops, stalls, fakes byte ranges and signs out on purpose, not yet against real servers or a real Takeout export.
+- Doggy Bag 0.1 has no update check, so it won't offer this release. Dernlerd installs beside it under its new name; once Dernlerd has opened and moved the list across, Doggy Bag can go in the Bin.
+- There is still no update check. Passkeys may not work in the Takeout sign-in. Use a password.
+
+**Requirements**
+- A Mac with Apple silicon.
 
 ## [0.1] — 2026-12-12
 
