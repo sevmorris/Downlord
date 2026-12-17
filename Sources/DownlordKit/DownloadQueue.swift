@@ -34,7 +34,7 @@ public final class DownloadQueue: ObservableObject {
     public static let plainStarts = 10
     static let pageInstead = "Google sends a web page instead of this file. Right-click and choose Show on Google's Page to read it."
     static let plainPage = "The server sent a web page instead of the file. Open the link in a browser to see why."
-    static let plainSignIn = "The server wants you to sign in first. Dernlerd signs in only to Google Takeout."
+    static let plainSignIn = "The server wants you to sign in first. Downlord signs in only to Google Takeout."
 
     @Published public private(set) var parts: [Part] = []
     /// The Takeout part whose link has to go through the browser window before anything new can start.
@@ -716,7 +716,7 @@ public final class DownloadQueue: ObservableObject {
             try encoder.encode(parts).write(to: settings.stateFile, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settings.stateFile.path)
         } catch {
-            NSLog("Dernlerd couldn't save its list: \(error.localizedDescription)")
+            NSLog("Downlord couldn't save its list: \(error.localizedDescription)")
         }
     }
 

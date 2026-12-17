@@ -1,14 +1,14 @@
-# Dernlerd
+# Downlord
 
 A small Mac download manager that recovers when a download fails. Paste or drop links, and each one
 carries on from its last byte when the connection drops. Large files download over several connections
 at once, and a checksum you give is checked before a file counts as done. It also handles Google Takeout
 exports, which have rules of their own.
 
-Until 0.2 it was Doggy Bag, which downloaded Takeout archives and nothing else.
+It was Dernlerd in 0.2, and Doggy Bag before that, when it downloaded Takeout archives and nothing else.
 
 Needs macOS 15 or later on Apple silicon. Download the DMG from the
-[latest release](https://github.com/sevmorris/Dernlerd/releases/latest) and drag the app to Applications.
+[latest release](https://github.com/sevmorris/Downlord/releases/latest) and drag the app to Applications.
 
 ## Use
 
@@ -51,12 +51,13 @@ For Takeout parts only:
 | You already have the part | Checks it and skips the download |
 | Google won't resume and starts from zero | Stops after 3 of the 5 downloads Google allows, and leaves the rest to you |
 
-Finished files go to `Downloads/Dernlerd`, partial ones to its `Incomplete` folder. The list is saved in
-`~/Library/Application Support/Dernlerd/queue.json`, without cookies or password proofs. Your Google sign-in
+Finished files go to `Downloads/Downlord`, partial ones to its `Incomplete` folder. The list is saved in
+`~/Library/Application Support/Downlord/queue.json`, without cookies or password proofs. Your Google sign-in
 stays in the app's own WebKit storage.
 
-Coming from Doggy Bag, the first launch moves its list across, and keeps saving to `Downloads/Takeout`
-so that unfinished parts are found. Google's sign-in doesn't come across: sign in again in the Takeout window.
+Coming from Dernlerd or Doggy Bag, the first launch moves the list and settings across, and keeps saving
+to the folder the old app used (`Downloads/Dernlerd` or `Downloads/Takeout`, unless you chose another), so
+that unfinished files are found. Google's sign-in doesn't come across: sign in again in the Takeout window.
 
 ## Develop
 
@@ -66,7 +67,7 @@ so that unfinished parts are found. Google's sign-in doesn't come across: sign i
 - `./release.sh <version>` tests, builds, notarizes and publishes a release. Write `release-notes/v<version>.md` first.
 - `python3 tools/icon/make-appicon.py` draws the icon into `assets/AppIcon.icns`.
 - To click through it without the internet: run `tools/fake_takeout.py --port 18080 --size 60000000 --rate 4000000 --faults '{"f0":{"drop_after":9000000,"drops":2}}'`,
-  then open the debug app with `DERNLERD_FAKE_PORT=18080` and `DERNLERD_FAKE_ROOT` set to an empty folder,
+  then open the debug app with `DOWNLORD_FAKE_PORT=18080` and `DOWNLORD_FAKE_ROOT` set to an empty folder,
   and add `http://localhost:18080/files/0/big.dmg`.
 
 ## Licence

@@ -1,5 +1,5 @@
 import XCTest
-@testable import DernlerdKit
+@testable import DownlordKit
 
 final class LinkTests: XCTestCase {
     private let page = URL(string: "https://takeout.google.com/takeout/download?j=abc-1&i=20&user=99&rapt=SECRET")!

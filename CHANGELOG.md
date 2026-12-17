@@ -1,13 +1,14 @@
 # Changelog
 
-All notable changes to Dernlerd, called Doggy Bag until 0.2, are documented here. Every released version has a matching `v*` git tag.
+All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before that, are documented here. Every released version has a matching `v*` git tag.
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
 ## [Unreleased]
 
 **Changed**
-- **Google Takeout has a window of its own.** The main window is the download list and nothing else, so it no longer gives half its width to a browser. Open the Takeout window with **Google Takeout** in the toolbar or the Window menu (⇧⌘T). It still opens by itself when Google wants you to sign in again, even with the main window closed, and **Window ▸ Dernlerd** (⌘0) brings the list back.
+- **Dernlerd is now Downlord.** The app, its bundle identifier (`io.github.sevmorris.Downlord`) and its Application Support folder take the new name; the icon stays. The first launch moves Dernlerd's list and settings across, or Doggy Bag's if Dernlerd never ran, and keeps saving to the folder the old app used, so unfinished files are found. Google's sign-in doesn't come across, so sign in again once. Dernlerd 0.2 has no update check, so it won't offer this release: install Downlord beside it, open it once, then put Dernlerd in the Bin.
+- **Google Takeout has a window of its own.** The main window is the download list and nothing else, so it no longer gives half its width to a browser. Open the Takeout window with **Google Takeout** in the toolbar or the Window menu (⇧⌘T). It still opens by itself when Google wants you to sign in again, even with the main window closed, and **Window ▸ Downlord** (⌘0) brings the list back.
 
 ## [0.2] — 2026-12-17
 

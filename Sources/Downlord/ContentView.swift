@@ -1,4 +1,4 @@
-import DernlerdKit
+import DownlordKit
 import SwiftUI
 
 /// The main window: the download list and nothing else. Takeout has a window of its own.
@@ -30,7 +30,7 @@ struct ContentView: View {
         .toolbar { toolbar }
         .sheet(isPresented: $model.isAddingLinks) { AddLinksView(model: model, text: model.clipboardLinks) }
         .sheet(item: $checksumFor) { part in ChecksumView(queue: queue, part: part) }
-        .alert("Dernlerd", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("Downlord", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
         } message: { Text(model.message ?? "") }
     }
