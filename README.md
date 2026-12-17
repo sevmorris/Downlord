@@ -9,6 +9,7 @@ It was Dernlerd in 0.2, and Doggy Bag before that, when it downloaded Takeout ar
 
 Needs macOS 15 or later on Apple silicon. Download the DMG from the
 [latest release](https://github.com/sevmorris/Downlord/releases/latest) and drag the app to Applications.
+From then on it checks for updates at launch, and installs one when you click **Update and Relaunch**.
 
 ## Use
 
