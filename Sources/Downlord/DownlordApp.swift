@@ -15,6 +15,9 @@ struct DownlordApp: App {
         }
         .defaultSize(width: 680, height: 600)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Task { await checkForUpdates() } }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add Links…") { delegate.model.isAddingLinks = true }.keyboardShortcut("n")
             }
@@ -44,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+        Task { await checkForUpdates(silent: true) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
