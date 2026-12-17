@@ -1,103 +1,46 @@
 import DernlerdKit
 import SwiftUI
 
+/// The main window: the download list and nothing else. Takeout has a window of its own.
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var queue: DownloadQueue
     @ObservedObject var browser: Browser
-    @State private var isAddingParts = false
     @State private var checksumFor: Part?
     @State private var isDropTarget = false
 
-    /// Google asking for a password opens the pane whether or not you had it open.
-    private var showsTakeout: Bool { model.showsTakeout || queue.signInPart != nil }
-
     var body: some View {
-        HSplitView {
-            if showsTakeout {
-                VStack(spacing: 0) {
-                    addressBar
-                    Divider()
-                    if queue.signInPart != nil { signInBanner }
-                    BrowserView(webView: browser.webView)
-                }
-                .frame(minWidth: 420, idealWidth: 700, maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            VStack(spacing: 0) {
-                summary
-                Divider()
-                if queue.parts.isEmpty { empty } else { list }
-                Divider()
-                footer
-            }
-            .frame(minWidth: 460, idealWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
-            .overlay {
-                if isDropTarget {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false)
-                }
-            }
-            .dropDestination(for: URL.self) { urls, _ in
-                model.addDropped(urls)
-                return true
-            } isTargeted: { isDropTarget = $0 }
+        VStack(spacing: 0) {
+            summary
+            Divider()
+            if queue.parts.isEmpty { empty } else { list }
+            Divider()
+            footer
         }
-        .frame(minWidth: showsTakeout ? 900 : 460, minHeight: 520)
+        .frame(minWidth: 460, minHeight: 360)
+        .overlay {
+            if isDropTarget {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            model.addDropped(urls)
+            return true
+        } isTargeted: { isDropTarget = $0 }
         .toolbar { toolbar }
         .sheet(isPresented: $model.isAddingLinks) { AddLinksView(model: model, text: model.clipboardLinks) }
-        .sheet(isPresented: $isAddingParts) { AddPartsView(queue: queue) }
         .sheet(item: $checksumFor) { part in ChecksumView(queue: queue, part: part) }
-        .alert("Dernlerd", isPresented: Binding(get: { browser.message != nil }, set: { if !$0 { browser.message = nil } })) {
-            Button("OK") {}
-        } message: { Text(browser.message ?? "") }
         .alert("Dernlerd", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
         } message: { Text(model.message ?? "") }
     }
 
-    // MARK: Takeout side
-
-    private var addressBar: some View {
-        HStack(spacing: 10) {
-            Button("Back", systemImage: "chevron.left") { browser.webView.goBack() }
-            Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
-            Button("Takeout", systemImage: "house") { browser.goHome() }
-            // The host is what tells you whether a password page is really Google's.
-            Label(browser.address?.host ?? "", systemImage: browser.address?.scheme == "https" ? "lock.fill" : "globe")
-                .labelStyle(.titleAndIcon).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            Spacer()
-            if browser.isLoading { ProgressView().controlSize(.small) }
-        }
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-    }
-
-    private var signInBanner: some View {
-        Label(browser.isSignInPage
-              ? "Google wants you to sign in again. Do that below and the downloads carry on from where they stopped."
-              : "Getting a fresh link from Google…",
-              systemImage: browser.isSignInPage ? "person.badge.key.fill" : "arrow.triangle.2.circlepath")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(.orange.opacity(0.18))
-    }
-
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Toggle(isOn: $model.showsTakeout) { Label("Google Takeout", systemImage: "sidebar.left") }
-                .disabled(queue.signInPart != nil)
-                .help(model.showsTakeout ? "Hide the Google Takeout pane" : "Show the Google Takeout pane, to sign in and grab an export's links")
-        }
         ToolbarItemGroup {
             Button("Add Links…", systemImage: "plus") { model.isAddingLinks = true }
                 .help("Paste links to download (⌘N), or drop them on the list")
-            if showsTakeout {
-                Button("Grab All Links", systemImage: "takeoutbag.and.cup.and.straw") { Task { await browser.grabLinks() } }
-                    .help("Add every part listed on the open Takeout page")
-                Button("Add Parts…", systemImage: "plus.rectangle.on.rectangle") { isAddingParts = true }
-                    .disabled(!queue.parts.contains { $0.isTakeout })
-                    .help("Add a run of Takeout parts by number, using a part already in the list")
-            }
+            Button("Google Takeout", systemImage: "takeoutbag.and.cup.and.straw") { model.showTakeout() }
+                .help("Open the Google Takeout window, to sign in and grab an export's links (⇧⌘T)")
         }
         ToolbarItemGroup {
             if queue.isPaused {
@@ -107,8 +50,6 @@ struct ContentView: View {
             }
         }
     }
-
-    // MARK: Queue side
 
     private var summary: some View {
         let done = queue.parts.filter { $0.status == .done }.count
@@ -142,17 +83,18 @@ struct ContentView: View {
         ContentUnavailableView {
             Label("Nothing to download yet", systemImage: "arrow.down.circle")
         } description: {
-            Text("Paste links with Add Links, or drop them here. A dropped text file adds every link in it.\nFor a Google Takeout export, open the Takeout pane, sign in, and click Grab All Links.")
+            Text("Paste links with Add Links, or drop them here. A dropped text file adds every link in it.\nFor a Google Takeout export, open the Takeout window, sign in, and click Grab All Links.")
         } actions: {
             Button("Add Links…") { model.isAddingLinks = true }
-            if !showsTakeout { Button("Show Google Takeout") { model.showsTakeout = true } }
+            Button("Open Google Takeout") { model.showTakeout() }
         }
         .frame(maxHeight: .infinity)
     }
 
     private var list: some View {
         List(queue.parts) { part in
-            PartRow(part: part, queue: queue, showPage: { model.showsTakeout = true; browser.show(part) },
+            PartRow(part: part, queue: queue,
+                    showPage: { model.showPage(for: part) },
                     setChecksum: { checksumFor = part })
         }
         .listStyle(.inset)
@@ -184,19 +126,82 @@ struct ContentView: View {
                 .help("A large file whose server can send it in pieces downloads over this many connections. Takeout always uses one.")
                 Spacer()
             }
-            if showsTakeout {
-                HStack {
-                    Text("Skip Takeout parts already in")
-                    Menu(model.ownedFolders.isEmpty ? "Downloads" : "Downloads and \(model.ownedFolders.count) more") {
-                        ForEach(model.ownedFolders, id: \.self) { folder in
-                            Button("Stop looking in \(folder.lastPathComponent)") { model.ownedFolders.removeAll { $0 == folder } }
-                        }
-                        if !model.ownedFolders.isEmpty { Divider() }
-                        Button("Add Folder…") { model.addOwnedFolder() }
-                    }
-                    .fixedSize()
-                }
+        }
+        .font(.callout)
+        .padding(12)
+    }
+}
+
+/// The Google Takeout window: sign in, open an export, grab its links. It never downloads anything itself.
+struct TakeoutView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var queue: DownloadQueue
+    @ObservedObject var browser: Browser
+    @State private var isAddingParts = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            addressBar
+            Divider()
+            if queue.signInPart != nil { signInBanner }
+            BrowserView(webView: browser.webView)
+            Divider()
+            skipFolders
+        }
+        .frame(minWidth: 640, minHeight: 480)
+        .onAppear { if browser.webView.url == nil { browser.goHome() } }
+        .toolbar {
+            ToolbarItemGroup {
+                Button("Grab All Links", systemImage: "square.and.arrow.down.on.square") { Task { await browser.grabLinks() } }
+                    .help("Add every part listed on the open Takeout page to the download list")
+                Button("Add Parts…", systemImage: "plus.rectangle.on.rectangle") { isAddingParts = true }
+                    .disabled(!queue.parts.contains { $0.isTakeout })
+                    .help("Add a run of Takeout parts by number, using a part already in the list")
             }
+        }
+        .sheet(isPresented: $isAddingParts) { AddPartsView(queue: queue) }
+        .alert("Google Takeout", isPresented: Binding(get: { browser.message != nil }, set: { if !$0 { browser.message = nil } })) {
+            Button("OK") {}
+        } message: { Text(browser.message ?? "") }
+    }
+
+    private var addressBar: some View {
+        HStack(spacing: 10) {
+            Button("Back", systemImage: "chevron.left") { browser.webView.goBack() }
+            Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
+            Button("Takeout", systemImage: "house") { browser.goHome() }
+            // The host is what tells you whether a password page is really Google's.
+            Label(browser.address?.host ?? "", systemImage: browser.address?.scheme == "https" ? "lock.fill" : "globe")
+                .labelStyle(.titleAndIcon).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            if browser.isLoading { ProgressView().controlSize(.small) }
+        }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private var signInBanner: some View {
+        Label(browser.isSignInPage
+              ? "Google wants you to sign in again. Do that below and the downloads carry on from where they stopped."
+              : "Getting a fresh link from Google…",
+              systemImage: browser.isSignInPage ? "person.badge.key.fill" : "arrow.triangle.2.circlepath")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(.orange.opacity(0.18))
+    }
+
+    private var skipFolders: some View {
+        HStack {
+            Text("Skip parts already in")
+            Menu(model.ownedFolders.isEmpty ? "Downloads" : "Downloads and \(model.ownedFolders.count) more") {
+                ForEach(model.ownedFolders, id: \.self) { folder in
+                    Button("Stop looking in \(folder.lastPathComponent)") { model.ownedFolders.removeAll { $0 == folder } }
+                }
+                if !model.ownedFolders.isEmpty { Divider() }
+                Button("Add Folder…") { model.addOwnedFolder() }
+            }
+            .fixedSize()
+            Spacer()
         }
         .font(.callout)
         .padding(12)

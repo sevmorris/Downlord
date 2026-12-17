@@ -21,13 +21,13 @@ Needs macOS 15 or later on Apple silicon. Download the DMG from the
 
 ### Google Takeout
 
-1. Click the sidebar button in the toolbar to show the Takeout pane. Sign in to Google there and open your export.
+1. Click **Google Takeout** in the toolbar (⇧⌘T) to open the Takeout window. Sign in to Google there and open your export.
 2. When its parts are listed, click **Grab All Links**. If that finds nothing, click one Download button, then
    use **Add Parts…** to fill in the rest by number.
 3. If you have already filed some parts away, add that folder under **Skip Takeout parts already in** before
    you grab the links.
 
-Takeout parts always use one connection, and Google's cookies are sent only to Google.
+The Takeout window opens by itself when Google wants you to sign in again. Takeout parts always use one connection, and Google's cookies are sent only to Google.
 
 ## What it does when something goes wrong
 
@@ -56,7 +56,7 @@ Finished files go to `Downloads/Dernlerd`, partial ones to its `Incomplete` fold
 stays in the app's own WebKit storage.
 
 Coming from Doggy Bag, the first launch moves its list across, and keeps saving to `Downloads/Takeout`
-so that unfinished parts are found. Google's sign-in doesn't come across: sign in again in the Takeout pane.
+so that unfinished parts are found. Google's sign-in doesn't come across: sign in again in the Takeout window.
 
 ## Develop
 

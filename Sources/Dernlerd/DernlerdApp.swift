@@ -1,3 +1,4 @@
+import Combine
 import DernlerdKit
 import SwiftUI
 
@@ -12,7 +13,7 @@ struct DernlerdApp: App {
         Window("Dernlerd", id: "main") {
             ContentView(model: delegate.model, queue: delegate.model.queue, browser: delegate.model.browser)
         }
-        .defaultSize(width: 1240, height: 780)
+        .defaultSize(width: 680, height: 600)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Links…") { delegate.model.isAddingLinks = true }.keyboardShortcut("n")
@@ -20,7 +21,20 @@ struct DernlerdApp: App {
             CommandGroup(after: .pasteboard) {
                 Button("Add Links from Clipboard") { delegate.model.addFromClipboard() }.keyboardShortcut("v", modifiers: [.command, .shift])
             }
+            CommandGroup(before: .windowList) {
+                MainWindowButton()
+                Button("Google Takeout") { delegate.model.showTakeout() }.keyboardShortcut("t", modifiers: [.command, .shift])
+                Divider()
+            }
         }
+    }
+}
+
+/// Brings back the list after its window was closed. With the Takeout window open, the Dock icon won't.
+private struct MainWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Dernlerd") { openWindow(id: "main") }.keyboardShortcut("0")
     }
 }
 
@@ -51,16 +65,11 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var folder: URL
-    /// The Takeout pane. It also opens by itself whenever Google wants you to sign in again.
-    @Published var showsTakeout: Bool {
-        didSet {
-            defaults.set(showsTakeout, forKey: "showsTakeout")
-            if showsTakeout, browser.webView.url == nil { browser.goHome() }
-        }
-    }
     @Published var isAddingLinks = false
     @Published var message: String?
     private let defaults: UserDefaults
+    private var takeoutWindow: NSWindow?
+    private var watches: Set<AnyCancellable> = []
 
     init() {
         let files = FileManager.default
@@ -96,7 +105,6 @@ final class AppModel: ObservableObject {
         queue.maxActive = saved == 0 ? 3 : min(6, saved)
         let connections = defaults.integer(forKey: "connectionsPerFile")
         queue.connectionsPerFile = connections == 0 ? 4 : min(8, connections)
-        showsTakeout = defaults.object(forKey: "showsTakeout") as? Bool ?? queue.parts.contains { $0.isTakeout }
         browser = Browser(queue: queue, privately: isFake)
     }
 
@@ -122,17 +130,49 @@ final class AppModel: ObservableObject {
         if movedList, defaults.string(forKey: "folder") == nil {
             defaults.set(downloads.appendingPathComponent("Takeout").path, forKey: "folder")
         }
-        if movedList { defaults.set(true, forKey: "showsTakeout") }
     }
 
     func start() {
         let browser = browser
         queue.cookies = { await browser.cookies() }
+        // Google wants a password, or a fresh link: that happens in the Takeout window, whichever windows are open.
+        // This runs before the browser starts loading, so the page loads into a window.
+        queue.$signInPart.removeDuplicates().sink { [weak self] part in
+            if part != nil { self?.showTakeout() }
+        }.store(in: &watches)
         Task {
             queue.userAgent = await browser.userAgent()
-            if showsTakeout { browser.goHome() }
             queue.start()
         }
+    }
+
+    // MARK: The Takeout window
+
+    /// An AppKit window that only hides when closed. A SwiftUI window scene takes the web view out of its window on
+    /// close and puts it back on reopen, after which WebKit draws nothing until the next page loads.
+    func showTakeout() {
+        if takeoutWindow == nil {
+            let hosting = NSHostingController(rootView: TakeoutView(model: self, queue: queue, browser: browser))
+            hosting.sceneBridgingOptions = [.toolbars]
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Google Takeout"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.isReleasedWhenClosed = false
+            // The Window menu has its own Google Takeout item, which works while the window is hidden too.
+            window.isExcludedFromWindowsMenu = true
+            window.tabbingMode = .disallowed
+            window.setContentSize(NSSize(width: 1000, height: 760))
+            window.center()
+            window.setFrameAutosaveName("Google Takeout")
+            takeoutWindow = window
+        }
+        takeoutWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Opens Google's page for a part in the Takeout window.
+    func showPage(for part: Part) {
+        showTakeout()
+        browser.show(part)
     }
 
     // MARK: Adding links
