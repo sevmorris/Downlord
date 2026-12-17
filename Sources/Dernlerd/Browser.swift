@@ -3,7 +3,7 @@ import DernlerdKit
 import SwiftUI
 import WebKit
 
-/// The Takeout pane. It exists so you can sign in to Google yourself, and so links that need a fresh
+/// The Takeout window. It exists so you can sign in to Google yourself, and so links that need a fresh
 /// sign-in can pass through it. It never downloads: it stops at the file and hands the address to the queue.
 @MainActor
 final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
@@ -123,7 +123,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         if clicked != nil || isFetchingLink {
             take(url)
         } else {
-            message = "This pane is for Google Takeout. To download anything else, paste its link with Add Links."
+            message = "This window is for Google Takeout. To download anything else, add its link in the main window with Add Links."
         }
         return .cancel
     }

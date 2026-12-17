@@ -545,7 +545,7 @@ public final class DownloadQueue: ObservableObject {
     private func sendToBrowser(_ id: String, signIn: Bool) {
         browserTrips[id, default: 0] += 1
         if browserTrips[id]! > 3 {
-            return fail(id, "Google keeps asking to sign in for this part. Sign in again in the Takeout pane, then resume.")
+            return fail(id, "Google keeps asking to sign in for this part. Sign in again in the Takeout window, then resume.")
         }
         update(id) {
             $0.status = .needsBrowser

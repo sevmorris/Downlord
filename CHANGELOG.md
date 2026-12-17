@@ -4,6 +4,11 @@ All notable changes to Dernlerd, called Doggy Bag until 0.2, are documented here
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
+## [Unreleased]
+
+**Changed**
+- **Google Takeout has a window of its own.** The main window is the download list and nothing else, so it no longer gives half its width to a browser. Open the Takeout window with **Google Takeout** in the toolbar or the Window menu (⇧⌘T). It still opens by itself when Google wants you to sign in again, even with the main window closed, and **Window ▸ Dernlerd** (⌘0) brings the list back.
+
 ## [0.2] — 2026-12-17
 
 Doggy Bag becomes Dernlerd, a download manager for any link. Takeout keeps the rules it had.
