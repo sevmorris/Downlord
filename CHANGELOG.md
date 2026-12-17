@@ -4,11 +4,21 @@ All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before tha
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
-## [Unreleased]
+## [0.3] — 2026-12-17
+
+Dernlerd becomes Downlord, and Google Takeout gets a window of its own.
 
 **Changed**
-- **Dernlerd is now Downlord.** The app, its bundle identifier (`io.github.sevmorris.Downlord`) and its Application Support folder take the new name; the icon stays. The first launch moves Dernlerd's list and settings across, or Doggy Bag's if Dernlerd never ran, and keeps saving to the folder the old app used, so unfinished files are found. Google's sign-in doesn't come across, so sign in again once. Dernlerd 0.2 has no update check, so it won't offer this release: install Downlord beside it, open it once, then put Dernlerd in the Bin.
+- **Dernlerd is now Downlord.** The app, its bundle identifier (`io.github.sevmorris.Downlord`) and its Application Support folder take the new name; the icon stays. The first launch moves Dernlerd's list and settings across, or Doggy Bag's if Dernlerd never ran, and keeps saving to the folder the old app used, so unfinished files are found. Google's sign-in doesn't come across, so sign in again once.
 - **Google Takeout has a window of its own.** The main window is the download list and nothing else, so it no longer gives half its width to a browser. Open the Takeout window with **Google Takeout** in the toolbar or the Window menu (⇧⌘T). It still opens by itself when Google wants you to sign in again, even with the main window closed, and **Window ▸ Downlord** (⌘0) brings the list back.
+
+**Known limits**
+- Dernlerd 0.2 has no update check, so it won't offer this release. Downlord installs beside it under its new name; once Downlord has opened and moved the list across, Dernlerd can go in the Bin.
+- There is still no update check. Passkeys may not work in the Takeout sign-in. Use a password.
+- It has been tested against a local stand-in that drops, stalls, fakes byte ranges and signs out on purpose, not yet against real servers or a real Takeout export.
+
+**Requirements**
+- A Mac with Apple silicon.
 
 ## [0.2] — 2026-12-17
 
