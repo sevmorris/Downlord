@@ -3,7 +3,7 @@ import DownlordKit
 import SwiftUI
 
 /// The one place the version is written; build.sh and release.sh read it for the Info.plist.
-let appVersion = "0.3"
+let appVersion = "0.4"
 
 @main
 struct DownlordApp: App {
