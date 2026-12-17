@@ -3,11 +3,11 @@ import Foundation
 @MainActor
 public final class DownloadQueue: ObservableObject {
     public struct Settings: Sendable {
-        /// Finished archives go here, and partial ones in its `Incomplete` folder.
+        /// Finished files go here, and partial ones in its `Incomplete` folder.
         public var folder: URL
-        /// Where a browser may have left finished or half-finished copies. Only ever read.
+        /// Where a browser may have left finished or half-finished Takeout parts. Only ever read.
         public var browserFolder: URL?
-        /// Where finished parts may have been filed since. Only ever read.
+        /// Where finished Takeout parts may have been filed since. Only ever read.
         public var ownedFolders: [URL] = []
         public var stateFile: URL
         public var hosts: HostPolicy
@@ -16,6 +16,8 @@ public final class DownloadQueue: ObservableObject {
         public var delay: @Sendable (Int) -> TimeInterval = { min(120, pow(2, Double($0))) * Double.random(in: 0.8...1.2) }
         /// A browser's partial file must have sat untouched this long before it is copied.
         public var browserFileQuietTime: TimeInterval = 120
+        /// A file is split between connections only when each would get at least this much.
+        public var smallestSegment: Int64 = 8 << 20
 
         public init(folder: URL, browserFolder: URL?, stateFile: URL, hosts: HostPolicy = .google) {
             self.folder = folder
@@ -28,14 +30,20 @@ public final class DownloadQueue: ObservableObject {
     /// Google allows five downloads of each archive. Stop by ourselves at three and leave two for the person.
     public static let automaticStarts = 3
     public static let googleLimit = 5
+    /// Any other server may start from zero this often before we give up on it carrying on mid-file.
+    public static let plainStarts = 10
     static let pageInstead = "Google sends a web page instead of this file. Right-click and choose Show on Google's Page to read it."
+    static let plainPage = "The server sent a web page instead of the file. Open the link in a browser to see why."
+    static let plainSignIn = "The server wants you to sign in first. Dernlerd signs in only to Google Takeout."
 
     @Published public private(set) var parts: [Part] = []
-    /// The part whose link has to go through the browser window before anything new can start.
+    /// The Takeout part whose link has to go through the browser window before anything new can start.
     @Published public private(set) var signInPart: String?
     @Published public private(set) var bytesPerSecond: Double = 0
     @Published public private(set) var isPaused = false
     @Published public var maxActive = 3 { didSet { pump() } }
+    /// Connections for one file, when its server can send pieces of it. Never for Takeout.
+    @Published public var connectionsPerFile = 4
 
     public var settings: Settings
     public var cookies: @MainActor () async -> [HTTPCookie] = { [] }
@@ -45,6 +53,7 @@ public final class DownloadQueue: ObservableObject {
     private var proof: String?
     private var allowedStarts: [String: Int] = [:]
     private var ignoresRanges: Set<String> = []
+    private var noSegments: Set<String> = []
     private var browserTrips: [String: Int] = [:]
     private var gotWebPage: Set<String> = []
     private var rates: [String: (time: Date, bytes: Int64, rate: Double)] = [:]
@@ -57,7 +66,7 @@ public final class DownloadQueue: ObservableObject {
         load()
     }
 
-    // MARK: Adding parts
+    // MARK: Adding
 
     @discardableResult
     public func add(_ links: [TakeoutLink]) -> Int {
@@ -66,14 +75,48 @@ public final class DownloadQueue: ObservableObject {
             note(proofIn: link.url)
             guard !parts.contains(where: { $0.id == link.partID }) else { continue }
             var part = Part(id: link.partID, job: link.job, index: link.index, entryURL: TakeoutLink.withoutProof(link.url))
-            part.received = size(of: partFile(for: part.id))
+            part.received = measure(part).received
             parts.append(part)
             added += 1
         }
-        parts.sort { ($0.job, $0.index) < ($1.job, $1.index) }
-        save()
-        pump()
+        settle()
         return added
+    }
+
+    /// Adds pasted or dropped links. A Takeout part's link becomes that part; anything else is a plain download.
+    /// A link already waiting in the list is not added twice.
+    @discardableResult
+    public func add(_ links: [NewLink]) -> Int {
+        var added = 0
+        for new in links {
+            if let link = TakeoutLink(new.url, hosts: settings.hosts) {
+                note(proofIn: link.url)
+                if !parts.contains(where: { $0.id == link.partID }) {
+                    var part = Part(id: link.partID, job: link.job, index: link.index, entryURL: TakeoutLink.withoutProof(link.url))
+                    part.received = measure(part).received
+                    parts.append(part)
+                    added += 1
+                }
+                if let checksum = new.checksum { update(link.partID) { if $0.status != .done { $0.checksum = checksum } } }
+                continue
+            }
+            guard !parts.contains(where: { !$0.isTakeout && $0.entryURL == new.url && $0.status != .done }) else { continue }
+            let next = (parts.filter { !$0.isTakeout }.map(\.index).max() ?? -1) + 1
+            var part = Part(id: "\(Part.plainJob)#\(UUID().uuidString)", job: Part.plainJob, index: next, entryURL: new.url)
+            part.fileName = Self.nameInLink(new.url)
+            part.checksum = new.checksum
+            parts.append(part)
+            added += 1
+        }
+        settle()
+        return added
+    }
+
+    /// The last part of the path, if it looks like a file's name. The server's own name replaces it.
+    static func nameInLink(_ url: URL) -> String? {
+        let last = url.lastPathComponent
+        guard last != "/", last.contains(".") else { return nil }
+        return PartName.safe(last)
     }
 
     /// Fills in the rest of an export from one part's link.
@@ -88,15 +131,15 @@ public final class DownloadQueue: ObservableObject {
     public func capture(_ url: URL, clicked: TakeoutLink?) {
         note(proofIn: url)
         let link = TakeoutLink(url, hosts: settings.hosts)
-        let id = link?.partID ?? signInPart ?? clicked?.partID ?? "file#\(url.lastPathComponent)"
+        let id = link?.partID ?? signInPart ?? clicked?.partID ?? "\(Part.plainJob)#\(url.lastPathComponent)"
 
         if !parts.contains(where: { $0.id == id }) {
             let source = link ?? clicked
-            var part = Part(id: id, job: source?.job ?? "file", index: source?.index ?? 0,
+            var part = Part(id: id, job: source?.job ?? Part.plainJob, index: source?.index ?? 0,
                             entryURL: TakeoutLink.withoutProof(clicked?.partID == id ? clicked!.url : url))
-            part.received = size(of: partFile(for: id))
+            part.received = measure(part).received
             parts.append(part)
-            parts.sort { ($0.job, $0.index) < ($1.job, $1.index) }
+            sortParts()
         }
         update(id) {
             $0.directURL = url
@@ -132,6 +175,14 @@ public final class DownloadQueue: ObservableObject {
         pump()
     }
 
+    private func settle() {
+        sortParts()
+        save()
+        pump()
+    }
+
+    private func sortParts() { parts.sort { ($0.job, $0.index) < ($1.job, $1.index) } }
+
     // MARK: Controls
 
     public func pause(_ id: String) {
@@ -142,25 +193,33 @@ public final class DownloadQueue: ObservableObject {
         pump()
     }
 
-    /// Tries again from where the part stopped, even past the automatic limit.
+    /// Tries again from where the download stopped, even past the automatic limit.
     public func resume(_ id: String) {
         guard let part = part(id), ![.done, .downloading, .checking].contains(part.status) else { return }
         // A task that is waiting to retry, or still winding down from a pause, hands over when it ends.
         tasks[id]?.cancel()
-        allowedStarts[id] = max(Self.automaticStarts, part.fullStarts + 1)
+        allowedStarts[id] = max(startLimit(for: part), part.fullStarts + 1)
         browserTrips[id] = 0
         update(id) { $0.status = .waiting; $0.note = nil }
         save()
         pump()
     }
 
-    /// Throws the partial file away and asks Google for the whole part again.
+    /// Throws the partial file away and asks for the whole file again.
     public func startOver(_ id: String) {
         guard tasks[id] == nil else { return }
         try? FileManager.default.removeItem(at: partFile(for: id))
-        update(id) { $0.received = 0; $0.total = nil; $0.etag = nil; $0.finishedPath = nil; $0.status = .paused }
+        update(id) {
+            $0.received = 0; $0.total = nil; $0.etag = nil; $0.finishedPath = nil; $0.segments = nil; $0.status = .paused
+        }
         skipsBrowserCopy.insert(id)
         resume(id)
+    }
+
+    /// Nil removes it. A finished download keeps the checksum it was checked against.
+    public func setChecksum(_ checksum: Checksum?, for id: String) {
+        update(id) { if $0.status != .done && $0.status != .checking { $0.checksum = checksum } }
+        save()
     }
 
     public func remove(_ id: String) {
@@ -195,6 +254,16 @@ public final class DownloadQueue: ObservableObject {
     public var activeCount: Int { tasks.count }
     public func part(_ id: String) -> Part? { parts.first { $0.id == id } }
 
+    // MARK: Which rules apply
+
+    /// Takeout parts, and files the Takeout window handed over, follow Google's rules: its cookies, its
+    /// password proof, its limit of five downloads, and one connection.
+    public func isGoogle(_ part: Part) -> Bool {
+        part.isTakeout || settings.hosts.isDirectDownload(part.directURL ?? part.entryURL)
+    }
+
+    private func startLimit(for part: Part) -> Int { isGoogle(part) ? Self.automaticStarts : Self.plainStarts }
+
     // MARK: Running
 
     private func pump() {
@@ -204,8 +273,10 @@ public final class DownloadQueue: ObservableObject {
             if tasks.count >= max(1, maxActive) { break }
             // Until one part has told us its file name, run a single part of that export. The rest can then
             // look for copies you already have before they spend a download.
-            let jobHasName = parts.contains { $0.job == part.job && $0.nameConfirmed }
-            if !jobHasName, parts.contains(where: { $0.job == part.job && tasks[$0.id] != nil }) { continue }
+            if part.isTakeout {
+                let jobHasName = parts.contains { $0.job == part.job && $0.nameConfirmed }
+                if !jobHasName, parts.contains(where: { $0.job == part.job && tasks[$0.id] != nil }) { continue }
+            }
 
             let id = part.id
             tasks[id] = Task { [weak self] in
@@ -227,11 +298,10 @@ public final class DownloadQueue: ObservableObject {
 
             let before = self.part(id)?.received ?? 0
             let usedDirect = part.directURL != nil
+            let google = isGoogle(part)
             update(id) { $0.status = .downloading; $0.note = nil }
-            let heads = (part.fullStarts, part.resumes)
-            let outcome = await attempt(id)
+            let (outcome, answered) = part.segments == nil ? await attempt(id) : await attemptSegments(id)
             guard !Task.isCancelled, let now = self.part(id) else { return }
-            let answered = (now.fullStarts, now.resumes) != heads
             if now.received > before { failures = 0; emptyAnswers = 0; browserTrips[id] = 0 }
 
             switch outcome {
@@ -239,12 +309,24 @@ public final class DownloadQueue: ObservableObject {
                 return await finish(id)
             case .stopped:
                 continue
+            case .rangesRefused:
+                // Pieces written side by side are only good if they all come from the same file. Start again,
+                // on one connection, from zero.
+                noSegments.insert(id)
+                try? FileManager.default.removeItem(at: partFile(for: id))
+                update(id) { $0.segments = nil; $0.received = 0; $0.etag = nil; $0.fullStarts += 1 }
+                save()
+                continue
             case .refused(let reason):
                 // A direct link dies after a while; the link on the Takeout page gets a new one.
                 if usedDirect { update(id) { $0.directURL = nil }; continue }
                 return fail(id, reason)
             case .diskTrouble(let reason):
                 return fail(id, reason)
+            case .signIn where !google:
+                return fail(id, Self.plainSignIn)
+            case .webPage where !google:
+                return fail(id, Self.plainPage)
             case .webPage where browserTrips[id, default: 0] > 0:
                 // The browser window already fetched a fresh link and it leads to a page as well.
                 // Asking again would only spend downloads.
@@ -256,11 +338,13 @@ public final class DownloadQueue: ObservableObject {
             case .dropped(let reason):
                 failures += 1
                 if answered, now.received <= before { emptyAnswers += 1 }
-                let nextStartsOver = now.received == 0 || ignoresRanges.contains(id)
-                if nextStartsOver, now.fullStarts >= (allowedStarts[id] ?? Self.automaticStarts) {
-                    return fail(id, "Stopped after \(now.fullStarts) of Google's \(Self.googleLimit) downloads of this part. \(reason)")
+                let nextStartsOver = now.segments == nil && (now.received == 0 || ignoresRanges.contains(id))
+                if nextStartsOver, now.fullStarts >= (allowedStarts[id] ?? startLimit(for: now)) {
+                    return fail(id, google
+                        ? "Stopped after \(now.fullStarts) of Google's \(Self.googleLimit) downloads of this part. \(reason)"
+                        : "Stopped after \(now.fullStarts) starts from zero: this server doesn't carry on mid-file. \(reason)")
                 }
-                if emptyAnswers >= 5 { return fail(id, "Google answered five times without sending anything new. \(reason)") }
+                if emptyAnswers >= 5 { return fail(id, "The server answered five times without sending anything new. \(reason)") }
                 let wait = settings.delay(failures)
                 update(id) {
                     $0.status = .retrying
@@ -272,12 +356,15 @@ public final class DownloadQueue: ObservableObject {
         }
     }
 
-    private func attempt(_ id: String) async -> TransferOutcome {
-        guard let part = part(id) else { return .stopped }
+    /// One connection, carrying on from the end of the partial file.
+    private func attempt(_ id: String) async -> (TransferOutcome, answered: Bool) {
+        guard let part = part(id) else { return (.stopped, false) }
+        let google = isGoogle(part)
         var url = part.directURL ?? part.entryURL
-        if part.directURL == nil, let proof { url = TakeoutLink.setting(["rapt": proof], on: url) }
+        if google, part.directURL == nil, let proof { url = TakeoutLink.setting(["rapt": proof], on: url) }
+        // Google's cookies go to Google's links only.
         let request = TransferRequest(url: url, partFile: partFile(for: id), expectedTotal: part.total, etag: part.etag,
-                                      cookies: await cookies(), userAgent: userAgent, hosts: settings.hosts,
+                                      cookies: google ? await cookies() : [], userAgent: userAgent, hosts: settings.hosts,
                                       idleTimeout: settings.idleTimeout)
         let transfer = Transfer(request) { [weak self] head in
             await self?.received(head, for: id) ?? false
@@ -288,12 +375,75 @@ public final class DownloadQueue: ObservableObject {
         // Progress messages can still be in flight, so read the truth from the disk.
         let bytes = size(of: partFile(for: id))
         update(id) { $0.received = bytes }
-        return outcome
+        return (outcome, transfer.accepted)
+    }
+
+    /// Every unfinished segment at once. The first one to fail stops the rest, which keep what they have.
+    private func attemptSegments(_ id: String) async -> (TransferOutcome, answered: Bool) {
+        guard let part = part(id), let segments = part.segments, let total = part.total else { return (.stopped, false) }
+        let file = partFile(for: id)
+        do {
+            try prepare(file, length: total)
+        } catch {
+            return (.diskTrouble(error.localizedDescription), false)
+        }
+        if segments.contains(where: { $0.done > 0 }) { update(id) { $0.resumes += 1 } }
+        let base = TransferRequest(url: part.directURL ?? part.entryURL, partFile: file, expectedTotal: total, etag: part.etag,
+                                   cookies: [], userAgent: userAgent, hosts: settings.hosts, idleTimeout: settings.idleTimeout)
+        let report: @Sendable (Int, Int64) -> Void = { [weak self] number, position in
+            Task { @MainActor in self?.segmentProgressed(id, number, to: position) }
+        }
+        return await withTaskGroup(of: (Int, TransferOutcome, Int64, Bool).self) { group in
+            for (number, segment) in segments.enumerated() where !segment.isFinished {
+                var ranged = base
+                ranged.range = segment.next...segment.end
+                let request = ranged
+                group.addTask {
+                    let transfer = Transfer(request) { _ in true } onProgress: { report(number, $0) }
+                    let outcome = await transfer.run()
+                    return (number, outcome, transfer.reached, transfer.accepted)
+                }
+            }
+            var result = TransferOutcome.finished
+            var answered = false
+            for await (number, outcome, reached, accepted) in group {
+                answered = answered || accepted
+                record(id, number, reached: reached)
+                if outcome != .finished, result == .finished {
+                    result = outcome
+                    group.cancelAll()
+                }
+            }
+            save()
+            return (result, answered)
+        }
+    }
+
+    /// Makes the partial file its full length, so each segment can write in its own place.
+    private func prepare(_ file: URL, length: Int64) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !files.fileExists(atPath: file.path) { _ = files.createFile(atPath: file.path, contents: nil) }
+        guard size(of: file) != length else { return }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(length))
     }
 
     /// Called at the response headers. Returning false hangs up before the body.
     private func received(_ head: TransferHead, for id: String) -> Bool {
         guard let part = part(id) else { return false }
+        if !head.resumed, part.received == 0, let plan = segmentPlan(for: part, head: head) {
+            // Hang up and come back with one request per segment.
+            update(id) {
+                if let name = head.fileName { $0.fileName = name; $0.nameConfirmed = true }
+                $0.total = head.total
+                $0.etag = head.etag
+                $0.segments = plan
+            }
+            save()
+            return false
+        }
         if head.resumed {
             ignoresRanges.remove(id)
         } else if part.received > 0 {
@@ -311,9 +461,38 @@ public final class DownloadQueue: ObservableObject {
         return browserCopy(for: updated) == nil
     }
 
+    private func segmentPlan(for part: Part, head: TransferHead) -> [Segment]? {
+        guard !isGoogle(part), connectionsPerFile > 1, !noSegments.contains(part.id), head.acceptsRanges,
+              let total = head.total, settings.smallestSegment > 0 else { return nil }
+        let count = Int(min(Int64(connectionsPerFile), total / settings.smallestSegment))
+        return count > 1 ? Segment.plan(total: total, count: count) : nil
+    }
+
     private func progressed(_ id: String, to bytes: Int64) {
         guard tasks[id] != nil, part(id)?.status == .downloading else { return }
         update(id) { $0.received = max($0.received, bytes) }
+        noteRate(id, bytes)
+    }
+
+    private func segmentProgressed(_ id: String, _ number: Int, to position: Int64) {
+        guard tasks[id] != nil, part(id)?.status == .downloading else { return }
+        record(id, number, reached: position)
+        if let bytes = part(id)?.received { noteRate(id, bytes) }
+    }
+
+    /// Never moves a segment backwards, so a late message can't undo a newer one.
+    private func record(_ id: String, _ number: Int, reached position: Int64) {
+        update(id) {
+            guard var segments = $0.segments, segments.indices.contains(number) else { return }
+            let segment = segments[number]
+            guard position >= segment.start else { return }
+            segments[number].done = max(segment.done, min(segment.length, position - segment.start))
+            $0.segments = segments
+            $0.received = segments.reduce(0) { $0 + $1.done }
+        }
+    }
+
+    private func noteRate(_ id: String, _ bytes: Int64) {
         let now = Date()
         if let last = rates[id] {
             let elapsed = now.timeIntervalSince(last.time)
@@ -331,19 +510,31 @@ public final class DownloadQueue: ObservableObject {
         guard let part = part(id) else { return }
         update(id) { $0.status = .checking; $0.note = nil }
         let file = partFile(for: id)
-        let name = part.fileName ?? "takeout part \(part.index + 1).zip"
+        let name = part.fileName ?? (part.isTakeout ? "takeout part \(part.index + 1).zip" : "download")
         if let problem = await ArchiveCheck.problem(with: file, named: name) {
             return fail(id, "\(problem) Start it over to download it again.")
         }
         guard !Task.isCancelled else { return }
+        if let checksum = part.checksum {
+            update(id) { $0.note = "Checking its \(checksum.algorithm.rawValue)" }
+            switch await checksum.check(file) {
+            case .matches: break
+            case .differs:
+                return fail(id, "Its \(checksum.algorithm.rawValue) doesn't match the one you gave, so this isn't the file it describes. Start it over to download it again, or check the checksum.")
+            case .unreadable(let reason):
+                return fail(id, "Couldn't check its \(checksum.algorithm.rawValue): \(reason)")
+            }
+            guard !Task.isCancelled else { return }
+        }
         do {
             let target = try freeName(name)
             try FileManager.default.moveItem(at: file, to: target)
             update(id) {
                 $0.status = .done
-                $0.note = nil
+                $0.note = part.checksum.map { "\($0.algorithm.rawValue) matches." }
                 $0.finishedPath = target.path
                 $0.received = $0.total ?? $0.received
+                $0.segments = nil
             }
             save()
         } catch {
@@ -354,7 +545,7 @@ public final class DownloadQueue: ObservableObject {
     private func sendToBrowser(_ id: String, signIn: Bool) {
         browserTrips[id, default: 0] += 1
         if browserTrips[id]! > 3 {
-            return fail(id, "Google keeps asking to sign in for this part. Sign in again in the Takeout window, then resume.")
+            return fail(id, "Google keeps asking to sign in for this part. Sign in again in the Takeout pane, then resume.")
         }
         update(id) {
             $0.status = .needsBrowser
@@ -370,14 +561,14 @@ public final class DownloadQueue: ObservableObject {
         save()
     }
 
-    // MARK: Copies a browser left behind
+    // MARK: Takeout parts a browser left behind
 
     private enum BrowserCopy { case finished(URL), partial(URL) }
     private var skipsBrowserCopy: Set<String> = []
 
     /// Returns true if a sound copy of the whole part was already on disk.
     private func useLocalCopy(_ id: String) async -> Bool {
-        guard var part = part(id), part.received == 0 else { return false }
+        guard var part = part(id), part.isTakeout, part.received == 0 else { return false }
         if part.fileName == nil,
            let known = parts.first(where: { $0.job == part.job && $0.nameConfirmed }), let name = known.fileName,
            let guess = PartName.predict(index: part.index, from: name, at: known.index) {
@@ -387,7 +578,9 @@ public final class DownloadQueue: ObservableObject {
         switch browserCopy(for: part) {
         case .finished(let file):
             update(id) { $0.status = .checking; $0.note = "Checking the copy you already have." }
-            if await ArchiveCheck.problem(with: file, named: file.lastPathComponent) == nil {
+            var sound = await ArchiveCheck.problem(with: file, named: file.lastPathComponent) == nil
+            if sound, let checksum = part.checksum { sound = await checksum.check(file) == .matches }
+            if sound {
                 let bytes = size(of: file)
                 update(id) {
                     $0.status = .done
@@ -417,8 +610,9 @@ public final class DownloadQueue: ObservableObject {
         return false
     }
 
+    /// Only for Takeout parts, whose names are unique. Any other file's name may well be shared by a different file.
     private func browserCopy(for part: Part) -> BrowserCopy? {
-        guard !skipsBrowserCopy.contains(part.id), let name = part.fileName else { return nil }
+        guard part.isTakeout, !skipsBrowserCopy.contains(part.id), let name = part.fileName else { return nil }
         for folder in [settings.folder, settings.browserFolder].compactMap({ $0 }) + settings.ownedFolders {
             let whole = folder.appendingPathComponent(name)
             let bytes = size(of: whole)
@@ -445,6 +639,23 @@ public final class DownloadQueue: ObservableObject {
         return settings.folder.appendingPathComponent("Incomplete", isDirectory: true).appendingPathComponent(name + ".part")
     }
 
+    /// What is really on disk for a part. A segmented file is full length from the start, so its segments say how much
+    /// of it is real; if the file has gone, so has their progress.
+    private func measure(_ part: Part) -> Part {
+        var part = part
+        let bytes = size(of: partFile(for: part.id))
+        if var segments = part.segments {
+            if bytes != part.total {
+                for number in segments.indices { segments[number].done = 0 }
+                part.segments = segments
+            }
+            part.received = segments.reduce(0) { $0 + $1.done }
+        } else {
+            part.received = bytes
+        }
+        return part
+    }
+
     private func size(of file: URL) -> Int64 {
         ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value ?? 0
     }
@@ -465,13 +676,13 @@ public final class DownloadQueue: ObservableObject {
               let free = try? settings.folder.deletingLastPathComponent()
                 .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
               free > 0, free < total - part.received + 500_000_000 else { return nil }
-        return "Not enough free space for this part. Free some up, then resume."
+        return "Not enough free space for this file. Free some up, then resume."
     }
 
     private func holdAwake(_ busy: Bool) {
         if busy, awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                                                          reason: "Downloading Takeout archives")
+                                                          reason: "Downloading files")
             speedometer = Task { [weak self] in
                 while !Task.isCancelled {
                     // A connection that has gone quiet counts as zero, not as its last good speed.
@@ -505,7 +716,7 @@ public final class DownloadQueue: ObservableObject {
             try encoder.encode(parts).write(to: settings.stateFile, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settings.stateFile.path)
         } catch {
-            NSLog("Doggy Bag couldn't save its list: \(error.localizedDescription)")
+            NSLog("Dernlerd couldn't save its list: \(error.localizedDescription)")
         }
     }
 
@@ -513,11 +724,9 @@ public final class DownloadQueue: ObservableObject {
         guard let data = try? Data(contentsOf: settings.stateFile),
               let saved = try? JSONDecoder().decode([Part].self, from: data) else { return }
         parts = saved.map { saved in
-            var part = saved
-            if part.status != .done {
-                part.received = size(of: partFile(for: part.id))
-                if part.status != .paused && part.status != .failed { part.status = .waiting; part.note = nil }
-            }
+            guard saved.status != .done else { return saved }
+            var part = measure(saved)
+            if part.status != .paused && part.status != .failed { part.status = .waiting; part.note = nil }
             return part
         }
     }

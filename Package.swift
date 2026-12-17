@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "DoggyBag",
+    name: "Dernlerd",
     platforms: [.macOS("15.0")],
     targets: [
-        .target(name: "DoggyBagKit"),
-        .executableTarget(name: "DoggyBag", dependencies: ["DoggyBagKit"]),
-        .testTarget(name: "DoggyBagKitTests", dependencies: ["DoggyBagKit"]),
+        .target(name: "DernlerdKit"),
+        .executableTarget(name: "Dernlerd", dependencies: ["DernlerdKit"]),
+        .testTarget(name: "DernlerdKitTests", dependencies: ["DernlerdKit"]),
     ]
 )

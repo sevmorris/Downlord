@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""A local stand-in for Google Takeout that misbehaves on request.
+"""A local stand-in for Google Takeout, and for any other file server, that misbehaves on request.
 
 `localhost` plays Takeout and the file host; `127.0.0.1` plays Google's sign-in.
+`/files/<n>/<any name>` is a plain file of --size random bytes: no sign-in, ranges of
+any shape (`bytes=a-b` too), and Accept-Ranges. Its faults are keyed "f<n>".
 Usage: fake_takeout.py [--parts N] [--size BYTES] [--port P] [--rate BYTES_PER_SEC] [--faults JSON]
 
 Faults are per part (from 0), e.g. {"1": {"drop_after": 400000, "drops": 3}}:
@@ -12,6 +14,9 @@ Faults are per part (from 0), e.g. {"1": {"drop_after": 400000, "drops": 3}}:
   expire_after/expiries  end the sign-in session after that many bytes, that many times
   page              send a web page instead of the file
   damaged           flip a byte inside the archive
+For plain files only:
+  fake_ranges       say Accept-Ranges but send the whole file anyway
+  disposition       send this name in Content-Disposition
 """
 import argparse, io, json, random, re, secrets, sys, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +46,13 @@ def archive(i, cache={}):
                 data[len(data) // 2] ^= 0xFF
             cache[i] = bytes(data)
         return cache[i]
+
+
+def plain(n, cache={}):
+    with lock:
+        if n not in cache:
+            cache[n] = random.Random(1000 + n).randbytes(args.size)
+        return cache[n]
 
 
 def use(i, what, limit):
@@ -101,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(302, Location=f"http://localhost:{self.server.server_port}/download/{name(int(q['i']))}?j={q['j']}&i={q['i']}&t={token}")
         if url.path.startswith("/download/"):
             return self.serve(int(q["i"]), q.get("t"))
+        files = re.match(r"/files/(\d+)(/|$)", url.path)
+        if files:
+            return self.serve_plain(int(files.group(1)))
         self.send(404, b"<h1>Not found</h1>")
 
     def serve(self, i, token):
@@ -113,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         if fault.get("page"):
             entry["status"] = 200
             return self.send(200, b"<h1>This archive has expired</h1>")
-        if use(i, "busy", fault.get("busy", 0)):
+        if use(str(i), "busy", fault.get("busy", 0)):
             entry["status"] = 503
             return self.send(503, b"busy", "text/plain")
 
@@ -131,14 +146,53 @@ class Handler(BaseHTTPRequestHandler):
         if start:
             self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
         self.end_headers()
+        self.body(str(i), data, start, len(data), entry)
 
-        cut = fault.get("drop_after") if use(i, "drops", fault.get("drops", 0)) else None
-        stall = fault.get("stall_after") if use(i, "stalls", fault.get("stalls", 0)) else None
-        expire = fault.get("expire_after") if use(i, "expiries", fault.get("expiries", 0)) else None
+    def serve_plain(self, n):
+        key = f"f{n}"
+        fault = args.faults.get(key, {})
+        entry = {"file": n, "range": self.headers.get("Range")}
+        log.append(entry)
+        if fault.get("page"):
+            entry["status"] = 200
+            return self.send(200, b"<h1>Please click through to your download</h1>")
+        if use(key, "busy", fault.get("busy", 0)):
+            entry["status"] = 503
+            return self.send(503, b"busy", "text/plain")
+
+        data = plain(n)
+        start, end = 0, len(data)
+        asked = re.match(r"bytes=(\d+)-(\d*)$", self.headers.get("Range") or "")
+        honour = asked and not fault.get("no_range") and not fault.get("fake_ranges")
+        if honour and self.headers.get("If-Range") not in (None, f'"file{n}"'):
+            honour = False
+        if honour:
+            start = int(asked.group(1))
+            end = min(len(data), int(asked.group(2)) + 1) if asked.group(2) else len(data)
+        partial = honour and (start, end) != (0, len(data))
+        entry["status"] = 206 if partial else 200
+        self.send_response(entry["status"])
+        self.send_header("Content-Type", "application/octet-stream")
+        if fault.get("disposition"):
+            self.send_header("Content-Disposition", f'attachment; filename="{fault["disposition"]}"')
+        if not fault.get("no_range"):
+            self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", f'"file{n}"')
+        self.send_header("Content-Length", str(end - start))
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end - 1}/{len(data)}")
+        self.end_headers()
+        self.body(key, data, start, end, entry)
+
+    def body(self, key, data, start, end, entry):
+        fault = args.faults.get(key, {})
+        cut = fault.get("drop_after") if use(key, "drops", fault.get("drops", 0)) else None
+        stall = fault.get("stall_after") if use(key, "stalls", fault.get("stalls", 0)) else None
+        expire = fault.get("expire_after") if use(key, "expiries", fault.get("expiries", 0)) else None
         sent = 0
         try:
-            while start + sent < len(data):
-                chunk = data[start + sent:start + sent + 65536]
+            while start + sent < end:
+                chunk = data[start + sent:min(end, start + sent + 65536)]
                 for limit in (cut, stall, expire):
                     if limit is not None:
                         chunk = chunk[:max(0, limit - sent)]

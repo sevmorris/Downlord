@@ -9,24 +9,31 @@ public struct TransferRequest: Sendable {
     public var userAgent: String?
     public var hosts: HostPolicy
     public var idleTimeout: TimeInterval = 60
+    /// Set for one segment of a file downloading side by side: these bytes, written in place. The file is already
+    /// its full length.
+    public var range: ClosedRange<Int64>?
 }
 
 public struct TransferHead: Sendable {
     public var fileName: String?
     public var total: Int64?
     public var etag: String?
-    /// True when Google carried on from our last byte rather than starting again.
+    /// True when the server carried on from our last byte rather than starting again.
     public var resumed: Bool
+    /// The server says it can send pieces of the file.
+    public var acceptsRanges = false
 }
 
 public enum TransferOutcome: Equatable, Sendable {
     case finished
     /// The connection dropped or the server had a bad moment. What we have is kept.
     case dropped(String)
-    /// Google wants a password before it will send anything.
+    /// The server wants a password before it will send anything.
     case signIn
-    /// Google sent a web page where the file should be.
+    /// The server sent a web page where the file should be.
     case webPage
+    /// A segment's request got the whole file back: the server no longer sends pieces, or the file changed.
+    case rangesRefused
     /// Trying again won't help.
     case refused(String)
     case diskTrouble(String)
@@ -34,8 +41,8 @@ public enum TransferOutcome: Equatable, Sendable {
     case stopped
 }
 
-/// One request for one part. It appends to the partial file and never shortens it unless the bytes
-/// Google sends now differ from the ones it sent before.
+/// One request for one download. It appends to the partial file and never shortens it unless the bytes
+/// the server sends now differ from the ones it sent before. With `range` set, it writes that range in place instead.
 final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let request: TransferRequest
     private let onHead: @Sendable (TransferHead) async -> Bool
@@ -49,6 +56,9 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var outcome: TransferOutcome?
     private var lastReport = Date.distantPast
     private var continuation: CheckedContinuation<TransferOutcome, Never>?
+    /// Read once `run` has returned: where a range download got to, and whether the server agreed to send anything.
+    private(set) var reached: Int64 = 0
+    private(set) var accepted = false
 
     init(_ request: TransferRequest,
          onHead: @escaping @Sendable (TransferHead) async -> Bool,
@@ -73,7 +83,10 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         } catch {
             return .diskTrouble(error.localizedDescription)
         }
-        if let expected = request.expectedTotal, expected > 0, length == expected {
+        if let range = request.range {
+            position = range.lowerBound
+            reached = position
+        } else if let expected = request.expectedTotal, expected > 0, length == expected {
             try? file?.close()
             return .finished
         }
@@ -115,7 +128,10 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         // Byte counts only mean something if nothing recompresses the file on the way.
         result.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if let agent = request.userAgent { result.setValue(agent, forHTTPHeaderField: "User-Agent") }
-        if length > 0 {
+        if let range = request.range {
+            result.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
+            if let etag = request.etag, !etag.hasPrefix("W/") { result.setValue(etag, forHTTPHeaderField: "If-Range") }
+        } else if length > 0 {
             result.setValue("bytes=\(length)-", forHTTPHeaderField: "Range")
             if let etag = request.etag, !etag.hasPrefix("W/") { result.setValue(etag, forHTTPHeaderField: "If-Range") }
         }
@@ -152,32 +168,38 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         switch http.statusCode {
         case 200 where isPage:
             return stop(request.hosts.isSignIn(http.url) ? .signIn : .webPage)
+        case 200 where request.range != nil:
+            return stop(.rangesRefused)
         case 200:
             position = 0
             total = http.expectedContentLength > 0 ? http.expectedContentLength : nil
         case 206:
-            guard let range = Self.contentRange(http.value(forHTTPHeaderField: "Content-Range")), range.start == length else {
-                return stop(.refused("Google sent a different piece of the file than the one asked for."))
+            guard let range = Self.contentRange(http.value(forHTTPHeaderField: "Content-Range")),
+                  range.start == (request.range?.lowerBound ?? length) else {
+                return stop(.refused("The server sent a different piece of the file than the one asked for."))
             }
             position = range.start
             total = range.total
         case 401:
             return stop(.signIn)
         case 416:
-            return stop(.refused("Google says this part is shorter than what is already here. Start it over."))
+            return stop(.refused("The server says this file is shorter than what is already here. Start it over."))
         case 408, 425, 429, 500...599:
-            return stop(.dropped("Google's server answered \(http.statusCode)."))
+            return stop(.dropped("The server answered \(http.statusCode)."))
         default:
-            return stop(isPage ? .webPage : .refused("Google refused the download (error \(http.statusCode))."))
+            return stop(isPage ? .webPage : .refused("The server refused the download (error \(http.statusCode))."))
         }
         if let expected = request.expectedTotal, let total, expected != total {
-            return stop(.refused("This part changed size on Google's side, so the partial file no longer matches. Start it over."))
+            return stop(.refused("This file changed size on the server, so the partial file no longer matches. Start it over."))
         }
+        accepted = true
 
         // Only trust a name the server actually gave; URLSession otherwise makes one up from the path.
         let named = http.value(forHTTPHeaderField: "Content-Disposition") != nil
+        let ranges = http.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased().contains("bytes") == true
         let head = TransferHead(fileName: named ? PartName.safe(http.suggestedFilename) : nil, total: total,
-                                etag: http.value(forHTTPHeaderField: "ETag"), resumed: http.statusCode == 206)
+                                etag: http.value(forHTTPHeaderField: "ETag"), resumed: http.statusCode == 206,
+                                acceptsRanges: ranges || http.statusCode == 206)
         let queue = session.delegateQueue
         Task {
             let proceed = await onHead(head)
@@ -190,9 +212,10 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard outcome == nil, let file else { return }
+        if let range = request.range { return write(data, within: range, to: file, task: dataTask) }
         do {
             var incoming = data
-            // Google started from 0 although we already have the beginning: compare instead of overwriting,
+            // The server started from 0 although we already have the beginning: compare instead of overwriting,
             // so a second drop can't leave us with less than we had.
             if position < length {
                 let overlap = Int(min(Int64(incoming.count), length - position))
@@ -223,11 +246,48 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
+    /// A segment: write in place, and stop at the end of the range whatever the server goes on sending.
+    private func write(_ data: Data, within range: ClosedRange<Int64>, to file: FileHandle, task: URLSessionDataTask) {
+        let room = range.upperBound + 1 - position
+        do {
+            if room > 0 {
+                let piece = data.prefix(Int(min(Int64(data.count), room)))
+                try file.seek(toOffset: UInt64(position))
+                try file.write(contentsOf: piece)
+                position += Int64(piece.count)
+            }
+        } catch {
+            outcome = .diskTrouble(error.localizedDescription)
+            task.cancel()
+            return
+        }
+        if position > range.upperBound {
+            outcome = .finished
+            task.cancel()
+        }
+        // The file was made full length up front, so its size says nothing: only reported bytes count as received.
+        // Flushing first means a byte is never counted before it is on disk.
+        if Date().timeIntervalSince(lastReport) > 1 {
+            lastReport = Date()
+            try? file.synchronize()
+            reached = position
+            onProgress(position)
+        }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         try? file?.synchronize()
         try? file?.close()
         file = nil
-        onProgress(length)
+        if let range = request.range {
+            reached = position
+            onProgress(position)
+            if outcome == nil, error == nil {
+                outcome = position > range.upperBound ? .finished : .dropped("The connection closed early.")
+            }
+        } else {
+            onProgress(length)
+        }
 
         let result: TransferOutcome
         if let outcome {

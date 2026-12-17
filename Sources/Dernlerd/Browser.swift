@@ -1,9 +1,9 @@
 import Combine
-import DoggyBagKit
+import DernlerdKit
 import SwiftUI
 import WebKit
 
-/// The Takeout window. It exists so you can sign in to Google yourself, and so links that need a fresh
+/// The Takeout pane. It exists so you can sign in to Google yourself, and so links that need a fresh
 /// sign-in can pass through it. It never downloads: it stops at the file and hands the address to the queue.
 @MainActor
 final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
@@ -120,7 +120,11 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
         guard !response.canShowMIMEType || disposition.hasPrefix("attachment") else { return .allow }
         // A file from somewhere unexpected: take it only if a Takeout link led here.
-        if clicked != nil || isFetchingLink { take(url) } else { message = "Doggy Bag only downloads Takeout archives." }
+        if clicked != nil || isFetchingLink {
+            take(url)
+        } else {
+            message = "This pane is for Google Takeout. To download anything else, paste its link with Add Links."
+        }
         return .cancel
     }
 

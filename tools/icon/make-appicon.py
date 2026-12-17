@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""make-appicon.py — generate the Doggy Bag app icon.
+"""make-appicon.py — generate the Dernlerd app icon.
 
-A paper bag with a pinked top edge and a bone cut out of it. It is folded down
-its centre the way the sibling apps' glyphs are: orange on blue, lit on the left
-and in shade on the right. The ground, the two planes and the geometry are
+A download arrow dropping into a tray. It is folded down its centre the way the
+sibling apps' glyphs are: orange on blue, lit on the left and in shade on the
+right. The ground, the two planes and the geometry are
 Dipstick's tools/icon/make-appicon.py, so the app sits on the same shelf.
 
 Geometry follows Apple's macOS grid: on a 1024 canvas the body is 824x824 with
@@ -55,17 +55,18 @@ SHADE = [(150, (198, 95, 14)), (874, (190, 88, 10))]
 GLYPH_SHADOW = (0, 18, 36)
 
 # ── Glyph ─────────────────────────────────────────────────────────────────────
-TOP = 222            # the points of the pinked edge
-BOTTOM = 816
-HALF_TOP = 208       # half the bag's width at the top
-HALF_BOTTOM = 232    # and at the foot
-TEETH = 8
-TOOTH = 42           # depth of the pinking
-BONE_Y = 566         # centre of the bone
-BONE_HALF = 92       # centre to the middle of each end's knobs
-BONE_SHAFT = 50      # thickness
-KNOB = 40            # radius of each of the four knobs
-
+# A download arrow dropping into a tray, centred on the fold.
+SHAFT_HALF = 74      # half the shaft's width
+SHAFT_TOP = 196
+HEAD_TOP = 470       # where the head's shoulders are
+HEAD_HALF = 214      # half the head's width
+HEAD_TIP = 690
+ROUND = 34           # corner radius of the shaft and the tray
+TRAY_HALF = 300      # half the tray's outside width
+TRAY_TOP = 600       # top of its sides
+TRAY_BOTTOM = 836
+TRAY_WALL = 74       # thickness of its sides and floor
+GAP = 44             # clear ground between the arrow's tip and the tray floor
 
 def lerp(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
@@ -93,23 +94,28 @@ def vertical_gradient(stops):
     return column.resize((S, S), Image.BILINEAR)
 
 
-def bag():
+def arrow():
     m = Image.new("L", (S, S), 0)
     d = ImageDraw.Draw(m)
     cx = BASE / 2
 
-    edge = [(cx - HALF_TOP + i * HALF_TOP / TEETH, TOP + (TOOTH if i % 2 == 0 else 0))
-            for i in range(2 * TEETH + 1)]
-    d.polygon([(px(x), px(y)) for x, y in
-               edge + [(cx + HALF_BOTTOM, BOTTOM), (cx - HALF_BOTTOM, BOTTOM)]], fill=255)
+    d.rounded_rectangle([px(cx - SHAFT_HALF), px(SHAFT_TOP), px(cx + SHAFT_HALF), px(HEAD_TOP + 40)],
+                        radius=px(ROUND), fill=255)
+    d.polygon([(px(cx - HEAD_HALF), px(HEAD_TOP)), (px(cx + HEAD_HALF), px(HEAD_TOP)),
+               (px(cx), px(HEAD_TIP))], fill=255)
 
-    # The bone, cut through the bag: a shaft, and two knobs at each end.
-    d.rectangle([px(cx - BONE_HALF), px(BONE_Y - BONE_SHAFT / 2),
-                 px(cx + BONE_HALF), px(BONE_Y + BONE_SHAFT / 2)], fill=0)
-    for side in (-1, 1):
-        for end in (-1, 1):
-            x, y = cx + side * BONE_HALF, BONE_Y + end * KNOB * 0.8
-            d.ellipse([px(x - KNOB), px(y - KNOB), px(x + KNOB), px(y + KNOB)], fill=0)
+    # The tray: a floor and two sides, rounded at the outside corners.
+    d.rounded_rectangle([px(cx - TRAY_HALF), px(TRAY_TOP), px(cx + TRAY_HALF), px(TRAY_BOTTOM)],
+                        radius=px(ROUND * 2), fill=255)
+    d.rectangle([px(cx - TRAY_HALF + TRAY_WALL), px(TRAY_TOP - 1),
+                 px(cx + TRAY_HALF - TRAY_WALL), px(TRAY_BOTTOM - TRAY_WALL)], fill=0)
+    # Ground between the tip and the floor, so the arrow reads as falling into the tray.
+    d.polygon([(px(cx - HEAD_HALF - GAP * 1.4), px(HEAD_TOP - GAP)), (px(cx + HEAD_HALF + GAP * 1.4), px(HEAD_TOP - GAP)),
+               (px(cx), px(HEAD_TIP + GAP * 1.6))], fill=0)
+    d.rounded_rectangle([px(cx - SHAFT_HALF), px(SHAFT_TOP), px(cx + SHAFT_HALF), px(HEAD_TOP + 40)],
+                        radius=px(ROUND), fill=255)
+    d.polygon([(px(cx - HEAD_HALF), px(HEAD_TOP)), (px(cx + HEAD_HALF), px(HEAD_TOP)),
+               (px(cx), px(HEAD_TIP))], fill=255)
     return m
 
 
@@ -135,7 +141,7 @@ def build_master():
     canvas = Image.alpha_composite(canvas, ground)
 
     # ── Glyph ─────────────────────────────────────────────────────────────────
-    glyph = bag()
+    glyph = arrow()
 
     # Its shadow falls down and to the right, and stays on the ground.
     cast = Image.new("RGBA", (S, S), GLYPH_SHADOW + (0,))
@@ -162,12 +168,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=default_out,
                     help="the .icns file to write")
+    ap.add_argument("--png", help="also write the 1024 px master here, to look at")
     args = ap.parse_args()
 
     if not os.path.isdir(os.path.dirname(os.path.abspath(args.out))):
         sys.exit(f"make-appicon: no such directory: {os.path.dirname(args.out)}")
 
     master = build_master()
+    if args.png:
+        master.resize((BASE, BASE), Image.LANCZOS).save(args.png, "PNG")
     with tempfile.TemporaryDirectory() as tmp:
         iconset = os.path.join(tmp, "AppIcon.iconset")
         os.mkdir(iconset)
