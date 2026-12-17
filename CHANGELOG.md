@@ -4,10 +4,20 @@ All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before tha
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
-## [Unreleased]
+## [0.4] — 2026-12-17
+
+Downlord learns to update itself.
 
 **Added**
-- **Downlord updates itself.** It checks GitHub for a newer release at launch and from **Downlord ▸ Check for Updates…**. **Update and Relaunch** downloads the new version, checks that it is signed by the same developer, swaps it in and relaunches; downloads under way carry on from where they were. A Mac whose macOS is older than a release needs isn't offered it. Downlord 0.3 has no update check, so this one release is the last to install by hand.
+- **Downlord updates itself.** It checks GitHub for a newer release at launch and from **Downlord ▸ Check for Updates…**. **Update and Relaunch** downloads the new version, checks that it is signed by the same developer, swaps it in and relaunches; downloads under way carry on from where they were. A Mac whose macOS is older than a release needs isn't offered it.
+
+**Known limits**
+- Downlord 0.3 has no update check, so it won't offer this release. Install this one by hand, over 0.3; from here on, updates arrive in the app.
+- Passkeys may not work in the Takeout sign-in. Use a password.
+- It has been tested against a local stand-in that drops, stalls, fakes byte ranges and signs out on purpose, not yet against real servers or a real Takeout export.
+
+**Requirements**
+- A Mac with Apple silicon.
 
 ## [0.3] — 2026-12-17
 
