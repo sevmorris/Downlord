@@ -2,7 +2,7 @@ import DernlerdKit
 import SwiftUI
 
 /// The one place the version is written; build.sh and release.sh read it for the Info.plist.
-let appVersion = "0.1"
+let appVersion = "0.2"
 
 @main
 struct DernlerdApp: App {
