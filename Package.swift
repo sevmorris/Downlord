@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Dernlerd",
+    name: "Downlord",
     platforms: [.macOS("15.0")],
     targets: [
-        .target(name: "DernlerdKit"),
-        .executableTarget(name: "Dernlerd", dependencies: ["DernlerdKit"]),
-        .testTarget(name: "DernlerdKitTests", dependencies: ["DernlerdKit"]),
+        .target(name: "DownlordKit"),
+        .executableTarget(name: "Downlord", dependencies: ["DownlordKit"]),
+        .testTarget(name: "DownlordKitTests", dependencies: ["DownlordKit"]),
     ]
 )

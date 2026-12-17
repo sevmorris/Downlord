@@ -1,16 +1,16 @@
 import Combine
-import DernlerdKit
+import DownlordKit
 import SwiftUI
 
 /// The one place the version is written; build.sh and release.sh read it for the Info.plist.
 let appVersion = "0.2"
 
 @main
-struct DernlerdApp: App {
+struct DownlordApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("Dernlerd", id: "main") {
+        Window("Downlord", id: "main") {
             ContentView(model: delegate.model, queue: delegate.model.queue, browser: delegate.model.browser)
         }
         .defaultSize(width: 680, height: 600)
@@ -34,7 +34,7 @@ struct DernlerdApp: App {
 private struct MainWindowButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("Dernlerd") { openWindow(id: "main") }.keyboardShortcut("0")
+        Button("Downlord") { openWindow(id: "main") }.keyboardShortcut("0")
     }
 }
 
@@ -74,25 +74,25 @@ final class AppModel: ObservableObject {
     init() {
         let files = FileManager.default
         let downloads = files.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Dernlerd")
-        var settings = DownloadQueue.Settings(folder: downloads.appendingPathComponent("Dernlerd"), browserFolder: downloads,
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Downlord")
+        var settings = DownloadQueue.Settings(folder: downloads.appendingPathComponent("Downlord"), browserFolder: downloads,
                                               stateFile: support.appendingPathComponent("queue.json"))
         var defaults = UserDefaults.standard
         var isFake = false
         #if DEBUG
         // Points the whole app at tools/fake_takeout.py, with its own folders, list and sign-in.
         let environment = ProcessInfo.processInfo.environment
-        if let port = environment["DERNLERD_FAKE_PORT"].flatMap(Int.init), let root = environment["DERNLERD_FAKE_ROOT"] {
+        if let port = environment["DOWNLORD_FAKE_PORT"].flatMap(Int.init), let root = environment["DOWNLORD_FAKE_ROOT"] {
             let root = URL(fileURLWithPath: root)
             settings = .init(folder: root.appendingPathComponent("Downloads"), browserFolder: root.appendingPathComponent("browser"),
                              stateFile: root.appendingPathComponent("queue.json"), hosts: .local(port: port))
             settings.idleTimeout = 5
             settings.smallestSegment = 256 << 10
-            defaults = UserDefaults(suiteName: "DernlerdFake")!
+            defaults = UserDefaults(suiteName: "DownlordFake")!
             isFake = true
         }
         #endif
-        if !isFake { Self.moveFromDoggyBag(to: settings.stateFile, defaults: defaults, downloads: downloads) }
+        if !isFake { OldNames.move(to: settings.stateFile, defaults: defaults, downloads: downloads) }
         if let saved = defaults.string(forKey: "folder"), !isFake { settings.folder = URL(fileURLWithPath: saved) }
         let owned = (defaults.stringArray(forKey: "ownedFolders") ?? []).map { URL(fileURLWithPath: $0) }
         settings.ownedFolders = owned
@@ -106,30 +106,6 @@ final class AppModel: ObservableObject {
         let connections = defaults.integer(forKey: "connectionsPerFile")
         queue.connectionsPerFile = connections == 0 ? 4 : min(8, connections)
         browser = Browser(queue: queue, privately: isFake)
-    }
-
-    /// Doggy Bag was this app's name until 0.2. Its list, and the settings that point at folders, come along once.
-    /// Its sign-in stays behind, in WebKit storage that belongs to the old name.
-    private static func moveFromDoggyBag(to stateFile: URL, defaults: UserDefaults, downloads: URL) {
-        guard !defaults.bool(forKey: "movedFromDoggyBag") else { return }
-        defaults.set(true, forKey: "movedFromDoggyBag")
-        let files = FileManager.default
-        let oldFolder = stateFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Doggy Bag")
-        let oldState = oldFolder.appendingPathComponent("queue.json")
-        var movedList = false
-        if files.fileExists(atPath: oldState.path), !files.fileExists(atPath: stateFile.path) {
-            try? files.createDirectory(at: stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            movedList = (try? files.moveItem(at: oldState, to: stateFile)) != nil
-            if (try? files.contentsOfDirectory(atPath: oldFolder.path))?.isEmpty == true { try? files.removeItem(at: oldFolder) }
-        }
-        guard let old = UserDefaults(suiteName: "io.github.sevmorris.DoggyBag") else { return }
-        for key in ["folder", "ownedFolders", "maxActive"] where defaults.object(forKey: key) == nil {
-            if let value = old.object(forKey: key) { defaults.set(value, forKey: key) }
-        }
-        // Doggy Bag kept unfinished parts in Downloads/Takeout/Incomplete. Stay there so they are found.
-        if movedList, defaults.string(forKey: "folder") == nil {
-            defaults.set(downloads.appendingPathComponent("Takeout").path, forKey: "folder")
-        }
     }
 
     func start() {
@@ -240,7 +216,7 @@ final class AppModel: ObservableObject {
     }
 
     func addOwnedFolder() {
-        guard let url = pick("Choose a folder where you keep finished Takeout files. Dernlerd only reads it.", prompt: "Look Here") else { return }
+        guard let url = pick("Choose a folder where you keep finished Takeout files. Downlord only reads it.", prompt: "Look Here") else { return }
         if !ownedFolders.contains(url) { ownedFolders.append(url) }
     }
 

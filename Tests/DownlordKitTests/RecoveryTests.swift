@@ -1,6 +1,6 @@
 import CryptoKit
 import XCTest
-@testable import DernlerdKit
+@testable import DownlordKit
 
 /// Every test downloads from `tools/fake_takeout.py`, which fails in one particular way.
 /// Takeout parts come from its fake Takeout; plain downloads from its `/files/<n>/<name>`.
@@ -11,7 +11,7 @@ final class RecoveryTests: XCTestCase {
     private var port = 0
 
     override func setUp() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("DernlerdTests-\(UUID().uuidString)")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("DownlordTests-\(UUID().uuidString)")
         for folder in ["out", "browser"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
         }

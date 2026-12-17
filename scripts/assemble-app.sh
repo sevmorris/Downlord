@@ -3,7 +3,7 @@ set -euo pipefail
 
 # assemble-app.sh BINARY APP VERSION MIN_MACOS
 #
-# Builds Dernlerd.app at APP around a binary swift has built: the executable,
+# Builds Downlord.app at APP around a binary swift has built: the executable,
 # the icon, and the Info.plist. It does not sign.
 #
 # build.sh and release.sh both call it, so the bundle a local build makes and
@@ -22,9 +22,9 @@ VERSION=$3
 MIN_MACOS=$4
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Dernlerd"
-BINARY_NAME="Dernlerd"
-BUNDLE_ID="io.github.sevmorris.Dernlerd"
+APP_NAME="Downlord"
+BINARY_NAME="Downlord"
+BUNDLE_ID="io.github.sevmorris.Downlord"
 ICON="$ROOT/assets/AppIcon.icns"
 
 [[ -x "$BINARY" ]] || { echo "No executable at $BINARY" >&2; exit 1; }
@@ -69,7 +69,7 @@ cat > "$APP_PATH/Contents/Info.plist" <<PLIST
     <key>LSFileQuarantineEnabled</key>
     <true/>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Dernlerd saves your downloads here, and looks for Takeout parts you already have.</string>
+    <string>Downlord saves your downloads here, and looks for Takeout parts you already have.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

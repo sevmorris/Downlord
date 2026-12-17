@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-appicon.py — generate the Dernlerd app icon.
+"""make-appicon.py — generate the Downlord app icon.
 
 A download arrow dropping into a tray. It is folded down its centre the way the
 sibling apps' glyphs are: orange on blue, lit on the left and in shade on the

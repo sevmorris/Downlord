@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# release.sh — Build, verify, package, and publish a Dernlerd release.
+# release.sh — Build, verify, package, and publish a Downlord release.
 #
 # Usage: ./release.sh <version> [--generated-notes] [--skip-tests]
 #   e.g. ./release.sh 0.1
@@ -14,9 +14,9 @@
 
 set -euo pipefail
 
-REPO="sevmorris/Dernlerd"
-APP_NAME="Dernlerd"
-BINARY_NAME="Dernlerd"
+REPO="sevmorris/Downlord"
+APP_NAME="Downlord"
+BINARY_NAME="Downlord"
 
 # notarytool keychain profile, shared by every sibling release script. A profile
 # cannot be exported, so a new Mac needs it created again under this name:
@@ -54,15 +54,15 @@ VERSION="${ARGS[1]}"
 TAG="v${VERSION}"
 SCRIPT_DIR="${0:A:h}"
 PROJECT_DIR="$SCRIPT_DIR"
-APP_SWIFT="$PROJECT_DIR/Sources/Dernlerd/DernlerdApp.swift"
-ENTITLEMENTS="$PROJECT_DIR/Dernlerd.entitlements"
-BUILD_DIR="/tmp/dernlerd_build_${VERSION}"
+APP_SWIFT="$PROJECT_DIR/Sources/Downlord/DownlordApp.swift"
+ENTITLEMENTS="$PROJECT_DIR/Downlord.entitlements"
+BUILD_DIR="/tmp/downlord_build_${VERSION}"
 APP_PATH="$BUILD_DIR/${APP_NAME}.app"
-DMG="/tmp/Dernlerd-${TAG}.dmg"
-APP_ZIP="/tmp/Dernlerd-${TAG}-app.zip"
-MOUNT="/tmp/dernlerd_verify_${VERSION}"
+DMG="/tmp/Downlord-${TAG}.dmg"
+APP_ZIP="/tmp/Downlord-${TAG}-app.zip"
+MOUNT="/tmp/downlord_verify_${VERSION}"
 NOTES_FILE="$PROJECT_DIR/release-notes/${TAG}.md"
-TEST_LOG="/tmp/dernlerd_test_${VERSION}.log"
+TEST_LOG="/tmp/downlord_test_${VERSION}.log"
 IDENTITY="Developer ID Application: Seven Morris (T9RLNAXPWU)"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -458,9 +458,9 @@ rm -f "$DMG"
 # dmgbuild rather than bare hdiutil so the installer window is laid out:
 # background art with an arrow, the app and the Applications alias pinned to its
 # endpoints, chrome hidden. Matches the sibling apps.
-DMG_BACKGROUND="$PROJECT_DIR/tools/dmg/dmg-background-dernlerd.png"
+DMG_BACKGROUND="$PROJECT_DIR/tools/dmg/dmg-background-downlord.png"
 [[ -f "$DMG_BACKGROUND" ]] \
-    || fail "Missing DMG background: ${DMG_BACKGROUND#$PROJECT_DIR/} — regenerate with tools/dmg/make-background.py --app-name \"$APP_NAME\" --slug dernlerd"
+    || fail "Missing DMG background: ${DMG_BACKGROUND#$PROJECT_DIR/} — regenerate with tools/dmg/make-background.py --app-name \"$APP_NAME\" --slug downlord"
 
 # A python3 that actually has dmgbuild, not Xcode's bundled one; /bin prepended
 # because dmgbuild shells out to bare tool names.
