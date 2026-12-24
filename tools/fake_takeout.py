@@ -18,7 +18,7 @@ For plain files only:
   fake_ranges       say Accept-Ranges but send the whole file anyway
   disposition       send this name in Content-Disposition
 """
-import argparse, io, json, random, re, secrets, sys, threading, time, zipfile
+import argparse, io, json, random, re, secrets, socketserver, sys, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -216,6 +216,12 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer looks up this machine's own name here, for a server_name nothing
+        # reads. Where DNS is slow to answer, that holds up every start.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
 
     def handle_error(self, *a):
         pass

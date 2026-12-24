@@ -36,6 +36,11 @@ jobs:
           xcode-version: ${{ matrix.xcode }}
 
       - name: Test
-        # A healthy run takes well under a minute; bound it so a hang fails fast.
+        # The tests take a little over a minute here, plus the build; bound it so
+        # a hang fails fast.
         timeout-minutes: 10
+        # Without this the test process holds its output until it exits, and a
+        # run that hits the timeout never says which test it was in.
+        env:
+          NSUnbufferedIO: 'YES'
         run: swift test
