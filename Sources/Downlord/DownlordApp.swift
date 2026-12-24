@@ -1,4 +1,3 @@
-import Combine
 import DownlordKit
 import SwiftUI
 
@@ -11,7 +10,7 @@ struct DownlordApp: App {
 
     var body: some Scene {
         Window("Downlord", id: "main") {
-            ContentView(model: delegate.model, queue: delegate.model.queue, browser: delegate.model.browser)
+            ContentView(model: delegate.model, queue: delegate.model.queue)
         }
         .defaultSize(width: 680, height: 600)
         .commands {
@@ -26,14 +25,13 @@ struct DownlordApp: App {
             }
             CommandGroup(before: .windowList) {
                 MainWindowButton()
-                Button("Google Takeout") { delegate.model.showTakeout() }.keyboardShortcut("t", modifiers: [.command, .shift])
                 Divider()
             }
         }
     }
 }
 
-/// Brings back the list after its window was closed. With the Takeout window open, the Dock icon won't.
+/// Brings back the list after its window was closed.
 private struct MainWindowButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
@@ -60,36 +58,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class AppModel: ObservableObject {
     let queue: DownloadQueue
-    let browser: Browser
 
-    @Published var ownedFolders: [URL] {
-        didSet {
-            queue.settings.ownedFolders = ownedFolders
-            defaults.set(ownedFolders.map(\.path), forKey: "ownedFolders")
-        }
-    }
     @Published private(set) var folder: URL
     @Published var isAddingLinks = false
     @Published var message: String?
     private let defaults: UserDefaults
-    private var takeoutWindow: NSWindow?
-    private var watches: Set<AnyCancellable> = []
 
     init() {
         let files = FileManager.default
         let downloads = files.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Downlord")
-        var settings = DownloadQueue.Settings(folder: downloads.appendingPathComponent("Downlord"), browserFolder: downloads,
+        var settings = DownloadQueue.Settings(folder: downloads.appendingPathComponent("Downlord"),
                                               stateFile: support.appendingPathComponent("queue.json"))
         var defaults = UserDefaults.standard
         var isFake = false
         #if DEBUG
-        // Points the whole app at tools/fake_takeout.py, with its own folders, list and sign-in.
-        let environment = ProcessInfo.processInfo.environment
-        if let port = environment["DOWNLORD_FAKE_PORT"].flatMap(Int.init), let root = environment["DOWNLORD_FAKE_ROOT"] {
-            let root = URL(fileURLWithPath: root)
-            settings = .init(folder: root.appendingPathComponent("Downloads"), browserFolder: root.appendingPathComponent("browser"),
-                             stateFile: root.appendingPathComponent("queue.json"), hosts: .local(port: port))
+        // Gives the app its own folder, list and settings, to try it against tools/fake_server.py.
+        if let root = ProcessInfo.processInfo.environment["DOWNLORD_FAKE_ROOT"].map({ URL(fileURLWithPath: $0) }) {
+            settings = .init(folder: root.appendingPathComponent("Downloads"), stateFile: root.appendingPathComponent("queue.json"))
             settings.idleTimeout = 5
             settings.smallestSegment = 256 << 10
             defaults = UserDefaults(suiteName: "DownlordFake")!
@@ -98,62 +84,22 @@ final class AppModel: ObservableObject {
         #endif
         if !isFake { OldNames.move(to: settings.stateFile, defaults: defaults, downloads: downloads) }
         if let saved = defaults.string(forKey: "folder"), !isFake { settings.folder = URL(fileURLWithPath: saved) }
-        let owned = (defaults.stringArray(forKey: "ownedFolders") ?? []).map { URL(fileURLWithPath: $0) }
-        settings.ownedFolders = owned
 
         self.defaults = defaults
         folder = settings.folder
-        ownedFolders = owned
         queue = DownloadQueue(settings: settings)
+        queue.userAgent = Self.userAgent
         let saved = defaults.integer(forKey: "maxActive")
         queue.maxActive = saved == 0 ? 3 : min(6, saved)
         let connections = defaults.integer(forKey: "connectionsPerFile")
         queue.connectionsPerFile = connections == 0 ? 4 : min(8, connections)
-        browser = Browser(queue: queue, privately: isFake)
     }
 
-    func start() {
-        let browser = browser
-        queue.cookies = { await browser.cookies() }
-        // Google wants a password, or a fresh link: that happens in the Takeout window, whichever windows are open.
-        // This runs before the browser starts loading, so the page loads into a window.
-        queue.$signInPart.removeDuplicates().sink { [weak self] part in
-            if part != nil { self?.showTakeout() }
-        }.store(in: &watches)
-        Task {
-            queue.userAgent = await browser.userAgent()
-            queue.start()
-        }
-    }
+    /// What Safari sends. Some servers turn away an app they don't know.
+    private static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+        + "Version/\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).0 Safari/605.1.15"
 
-    // MARK: The Takeout window
-
-    /// An AppKit window that only hides when closed. A SwiftUI window scene takes the web view out of its window on
-    /// close and puts it back on reopen, after which WebKit draws nothing until the next page loads.
-    func showTakeout() {
-        if takeoutWindow == nil {
-            let hosting = NSHostingController(rootView: TakeoutView(model: self, queue: queue, browser: browser))
-            hosting.sceneBridgingOptions = [.toolbars]
-            let window = NSWindow(contentViewController: hosting)
-            window.title = "Google Takeout"
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.isReleasedWhenClosed = false
-            // The Window menu has its own Google Takeout item, which works while the window is hidden too.
-            window.isExcludedFromWindowsMenu = true
-            window.tabbingMode = .disallowed
-            window.setContentSize(NSSize(width: 1000, height: 760))
-            window.center()
-            window.setFrameAutosaveName("Google Takeout")
-            takeoutWindow = window
-        }
-        takeoutWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    /// Opens Google's page for a part in the Takeout window.
-    func showPage(for part: Part) {
-        showTakeout()
-        browser.show(part)
-    }
+    func start() { queue.start() }
 
     // MARK: Adding links
 
@@ -217,11 +163,6 @@ final class AppModel: ObservableObject {
         queue.settings.folder = url
         folder = url
         defaults.set(url.path, forKey: "folder")
-    }
-
-    func addOwnedFolder() {
-        guard let url = pick("Choose a folder where you keep finished Takeout files. Downlord only reads it.", prompt: "Look Here") else { return }
-        if !ownedFolders.contains(url) { ownedFolders.append(url) }
     }
 
     private func pick(_ message: String, prompt: String) -> URL? {

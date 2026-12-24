@@ -448,7 +448,7 @@ fi
 # The one test run every release is sure to have had, since the gate above does
 # not wait for CI. It is also the one with the Swift toolchain that builds the
 # release. FilmStrip's step, with its escape hatch. The tests need python3, for
-# tools/fake_takeout.py, and no network beyond this Mac.
+# tools/fake_server.py, and no network beyond this Mac.
 #
 # Before the version bump, like every gate above: a failure here leaves nothing
 # committed and nothing to undo.

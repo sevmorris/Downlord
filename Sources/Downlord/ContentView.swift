@@ -1,11 +1,10 @@
 import DownlordKit
 import SwiftUI
 
-/// The main window: the download list and nothing else. Takeout has a window of its own.
+/// The main window: the download list and nothing else.
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var queue: DownloadQueue
-    @ObservedObject var browser: Browser
     @State private var checksumFor: Part?
     @State private var isDropTarget = false
 
@@ -39,8 +38,6 @@ struct ContentView: View {
         ToolbarItemGroup {
             Button("Add Links…", systemImage: "plus") { model.isAddingLinks = true }
                 .help("Paste links to download (⌘N), or drop them on the list")
-            Button("Google Takeout", systemImage: "takeoutbag.and.cup.and.straw") { model.showTakeout() }
-                .help("Open the Google Takeout window, to sign in and grab an export's links (⇧⌘T)")
         }
         ToolbarItemGroup {
             if queue.isPaused {
@@ -83,19 +80,16 @@ struct ContentView: View {
         ContentUnavailableView {
             Label("Nothing to download yet", systemImage: "arrow.down.circle")
         } description: {
-            Text("Paste links with Add Links, or drop them here. A dropped text file adds every link in it.\nFor a Google Takeout export, open the Takeout window, sign in, and click Grab All Links.")
+            Text("Paste links with Add Links, or drop them here. A dropped text file adds every link in it.")
         } actions: {
             Button("Add Links…") { model.isAddingLinks = true }
-            Button("Open Google Takeout") { model.showTakeout() }
         }
         .frame(maxHeight: .infinity)
     }
 
     private var list: some View {
         List(queue.parts) { part in
-            PartRow(part: part, queue: queue,
-                    showPage: { model.showPage(for: part) },
-                    setChecksum: { checksumFor = part })
+            PartRow(part: part, queue: queue, setChecksum: { checksumFor = part })
         }
         .listStyle(.inset)
     }
@@ -123,85 +117,9 @@ struct ContentView: View {
                     ForEach(1...8, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .fixedSize()
-                .help("A large file whose server can send it in pieces downloads over this many connections. Takeout always uses one.")
+                .help("A large file whose server can send it in pieces downloads over this many connections.")
                 Spacer()
             }
-        }
-        .font(.callout)
-        .padding(12)
-    }
-}
-
-/// The Google Takeout window: sign in, open an export, grab its links. It never downloads anything itself.
-struct TakeoutView: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var queue: DownloadQueue
-    @ObservedObject var browser: Browser
-    @State private var isAddingParts = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            addressBar
-            Divider()
-            if queue.signInPart != nil { signInBanner }
-            BrowserView(webView: browser.webView)
-            Divider()
-            skipFolders
-        }
-        .frame(minWidth: 640, minHeight: 480)
-        .onAppear { if browser.webView.url == nil { browser.goHome() } }
-        .toolbar {
-            ToolbarItemGroup {
-                Button("Grab All Links", systemImage: "square.and.arrow.down.on.square") { Task { await browser.grabLinks() } }
-                    .help("Add every part listed on the open Takeout page to the download list")
-                Button("Add Parts…", systemImage: "plus.rectangle.on.rectangle") { isAddingParts = true }
-                    .disabled(!queue.parts.contains { $0.isTakeout })
-                    .help("Add a run of Takeout parts by number, using a part already in the list")
-            }
-        }
-        .sheet(isPresented: $isAddingParts) { AddPartsView(queue: queue) }
-        .alert("Google Takeout", isPresented: Binding(get: { browser.message != nil }, set: { if !$0 { browser.message = nil } })) {
-            Button("OK") {}
-        } message: { Text(browser.message ?? "") }
-    }
-
-    private var addressBar: some View {
-        HStack(spacing: 10) {
-            Button("Back", systemImage: "chevron.left") { browser.webView.goBack() }
-            Button("Reload", systemImage: "arrow.clockwise") { browser.webView.reload() }
-            Button("Takeout", systemImage: "house") { browser.goHome() }
-            // The host is what tells you whether a password page is really Google's.
-            Label(browser.address?.host ?? "", systemImage: browser.address?.scheme == "https" ? "lock.fill" : "globe")
-                .labelStyle(.titleAndIcon).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            Spacer()
-            if browser.isLoading { ProgressView().controlSize(.small) }
-        }
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-    }
-
-    private var signInBanner: some View {
-        Label(browser.isSignInPage
-              ? "Google wants you to sign in again. Do that below and the downloads carry on from where they stopped."
-              : "Getting a fresh link from Google…",
-              systemImage: browser.isSignInPage ? "person.badge.key.fill" : "arrow.triangle.2.circlepath")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(.orange.opacity(0.18))
-    }
-
-    private var skipFolders: some View {
-        HStack {
-            Text("Skip parts already in")
-            Menu(model.ownedFolders.isEmpty ? "Downloads" : "Downloads and \(model.ownedFolders.count) more") {
-                ForEach(model.ownedFolders, id: \.self) { folder in
-                    Button("Stop looking in \(folder.lastPathComponent)") { model.ownedFolders.removeAll { $0 == folder } }
-                }
-                if !model.ownedFolders.isEmpty { Divider() }
-                Button("Add Folder…") { model.addOwnedFolder() }
-            }
-            .fixedSize()
-            Spacer()
         }
         .font(.callout)
         .padding(12)
@@ -211,7 +129,6 @@ struct TakeoutView: View {
 struct PartRow: View {
     let part: Part
     let queue: DownloadQueue
-    let showPage: () -> Void
     let setChecksum: () -> Void
 
     var body: some View {
@@ -219,7 +136,7 @@ struct PartRow: View {
             Image(systemName: symbol.name).foregroundStyle(symbol.color).frame(width: 20).accessibilityLabel(part.status.rawValue)
             VStack(alignment: .leading, spacing: 4) {
                 Text(part.title).lineLimit(1).truncationMode(.middle)
-                if [.downloading, .retrying, .paused, .needsBrowser, .failed].contains(part.status), part.received > 0, let fraction = part.fraction {
+                if [.downloading, .retrying, .paused, .failed].contains(part.status), part.received > 0, let fraction = part.fraction {
                     ProgressView(value: fraction)
                 }
                 Text(detail).font(.caption).foregroundStyle(part.status == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
@@ -231,13 +148,9 @@ struct PartRow: View {
         .padding(.vertical, 4)
         .help(part.entryURL.absoluteString)
         .contextMenu {
-            if queue.isGoogle(part) {
-                Button("Show on Google's Page", action: showPage)
-            } else {
-                Button("Copy Link") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(part.entryURL.absoluteString, forType: .string)
-                }
+            Button("Copy Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(part.entryURL.absoluteString, forType: .string)
             }
             if part.status != .done && part.status != .checking {
                 Button(part.checksum == nil ? "Add Checksum…" : "Change Checksum…", action: setChecksum)
@@ -253,7 +166,6 @@ struct PartRow: View {
         case .downloading: ("arrow.down.circle.fill", .accentColor)
         case .retrying: ("arrow.clockwise.circle.fill", .orange)
         case .checking: ("checkmark.magnifyingglass", .accentColor)
-        case .needsBrowser: ("person.badge.key.fill", .orange)
         case .paused: ("pause.circle.fill", .secondary)
         case .failed: ("exclamationmark.triangle.fill", .red)
         case .done: ("checkmark.circle.fill", .green)
@@ -271,7 +183,7 @@ struct PartRow: View {
             }
         }
         if part.status == .checking, part.note == nil {
-            pieces.append(part.isTakeout || part.fileName?.lowercased().hasSuffix(".zip") == true ? "Checking every file inside" : "Checking")
+            pieces.append(part.fileName?.lowercased().hasSuffix(".zip") == true ? "Checking every file inside" : "Checking")
         }
         if part.status == .paused { pieces.append("Paused") }
         if part.status == .downloading, let segments = part.segments {
@@ -279,16 +191,15 @@ struct PartRow: View {
             pieces.append("\(open) connection\(open == 1 ? "" : "s")")
         }
         if part.resumes > 0 { pieces.append("picked up \(part.resumes)×") }
-        if queue.isGoogle(part), part.fullStarts > 1 { pieces.append("\(part.fullStarts) of Google's \(DownloadQueue.googleLimit) downloads used") }
         if let checksum = part.checksum, part.status != .done, part.note == nil { pieces.append("\(checksum.algorithm.rawValue) to check") }
         if let note = part.note { pieces.append(note) }
-        if pieces.isEmpty, !part.isTakeout, part.fileName != nil, let host = part.entryURL.host { return "Waiting · \(host)" }
+        if pieces.isEmpty, part.fileName != nil, let host = part.entryURL.host { return "Waiting · \(host)" }
         return pieces.isEmpty ? "Waiting" : pieces.joined(separator: " · ")
     }
 
     @ViewBuilder private var buttons: some View {
         switch part.status {
-        case .downloading, .waiting, .needsBrowser, .checking:
+        case .downloading, .waiting, .checking:
             Button("Pause", systemImage: "pause.fill") { queue.pause(part.id) }.help("Pause")
         case .retrying:
             Button("Try Now", systemImage: "arrow.clockwise") { queue.resume(part.id) }.help("Try now")
@@ -367,41 +278,6 @@ struct ChecksumView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Set") { queue.setChecksum(Checksum(text), for: part.id); dismiss() }
                     .disabled(Checksum(text) == nil)
-            }
-        }
-    }
-}
-
-struct AddPartsView: View {
-    let queue: DownloadQueue
-    @Environment(\.dismiss) private var dismiss
-    @State private var model: Part.ID?
-    @State private var first = 1
-    @State private var last = 50
-
-    private var sources: [Part] {
-        var seen: Set<String> = []
-        return queue.parts.filter { $0.isTakeout && seen.insert($0.job).inserted }
-    }
-
-    var body: some View {
-        Form {
-            Picker("Same export as", selection: $model) {
-                ForEach(sources) { Text($0.title).tag(Optional($0.id)) }
-            }
-            TextField("First part", value: $first, format: .number)
-            TextField("Last part", value: $last, format: .number)
-        }
-        .formStyle(.grouped).frame(width: 440)
-        .onAppear { model = sources.first?.id }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Add Parts") {
-                    if let part = model.flatMap(queue.part) { queue.addParts(first...last, like: part) }
-                    dismiss()
-                }
-                .disabled(model == nil || first < 1 || last < first || last - first > 2000)
             }
         }
     }
