@@ -8,6 +8,7 @@ Write a version's entry before releasing it, and put the same prose in `release-
 
 **Developer**
 - Downlord has CI: its tests on macOS 15, 26 and 27, started by hand with `gh workflow run ci.yml`. `release.sh` stops when a commit's CI run has failed, never waits for one, and takes `--allow-red-ci`.
+- The tests' fake server starts without looking up the Mac's own name, and CI logs each test as it finishes.
 - The shell scripts are checked on every push and pull request.
 - The sibling apps' shared-files checks compare against Downlord's copies.
 
