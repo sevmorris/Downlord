@@ -5,9 +5,7 @@ public struct TransferRequest: Sendable {
     public var partFile: URL
     public var expectedTotal: Int64?
     public var etag: String?
-    public var cookies: [HTTPCookie]
     public var userAgent: String?
-    public var hosts: HostPolicy
     public var idleTimeout: TimeInterval = 60
     /// Set for one segment of a file downloading side by side: these bytes, written in place. The file is already
     /// its full length.
@@ -99,7 +97,6 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         configuration.urlCache = nil
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
-        for cookie in request.cookies { configuration.httpCookieStorage?.setCookie(cookie) }
 
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
@@ -142,12 +139,6 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        if request.hosts.isSignIn(newRequest.url) {
-            outcome = .signIn
-            completionHandler(nil)
-            task.cancel()
-            return
-        }
         var next = newRequest
         // URLSession drops Range on some redirects, and the last hop is the one that needs it.
         for name in ["Range", "If-Range", "Accept-Encoding", "User-Agent"] {
@@ -167,7 +158,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let isPage = ["text/html", "application/xhtml+xml"].contains(http.mimeType?.lowercased() ?? "")
         switch http.statusCode {
         case 200 where isPage:
-            return stop(request.hosts.isSignIn(http.url) ? .signIn : .webPage)
+            return stop(.webPage)
         case 200 where request.range != nil:
             return stop(.rangesRefused)
         case 200:

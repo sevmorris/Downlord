@@ -6,9 +6,19 @@ Write a version's entry before releasing it, and put the same prose in `release-
 
 ## [Unreleased]
 
+Downlord is a download manager and nothing else: Google Takeout is gone.
+
+**Removed**
+- **Google Takeout.** The Takeout window, its Google sign-in, Grab All Links, Add Parts… and the search for parts you already have are gone. Takeout links need a Google sign-in, so download those exports in a browser. If you have an export on the go, finish it with 0.5 before you update.
+
+**Changed**
+- Unfinished Takeout parts stay in the list after the update, marked as failed. Their partial files stay in the `Incomplete` folder until you remove the parts.
+- A server that wants you to sign in first is named as the reason a download failed.
+
 **Developer**
+- `tools/fake_takeout.py` is now `tools/fake_server.py`, a file server that misbehaves on request. The recovery tests that used Takeout links use plain ones, with new tests for redirects, sign-in refusals and lists saved by 0.5.
 - Downlord has CI: its tests on macOS 15, 26 and 27, started by hand with `gh workflow run ci.yml`. `release.sh` stops when a commit's CI run has failed, never waits for one, and takes `--allow-red-ci`.
-- The tests' fake server starts without looking up the Mac's own name, and CI logs each test as it finishes.
+- The fake server starts without looking up the Mac's own name, and CI logs each test as it finishes.
 - The shell scripts are checked on every push and pull request.
 - The sibling apps' shared-files checks compare against Downlord's copies.
 

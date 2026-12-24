@@ -1,30 +1,26 @@
 import Foundation
 
-/// One download in the list: a Takeout part, or any other link.
+/// One download in the list.
 public struct Part: Codable, Identifiable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable {
-        case waiting, downloading, retrying, checking, needsBrowser, paused, failed, done
+        case waiting, downloading, retrying, checking, paused, failed, done
+
+        /// A list saved by another version can hold a status this one doesn't know, as 0.5's `needsBrowser`. One such
+        /// word must not cost the whole list, so it counts as waiting.
+        public init(from decoder: Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .waiting
+        }
     }
 
-    /// The job of every download that is not a Takeout part. Each one has an id of its own.
-    public static let plainJob = "file"
-
     public let id: String
-    /// The Takeout export, or `plainJob`.
-    public let job: String
-    /// The part's number in its export, from 0, or the order a plain link was added in.
-    public let index: Int
-    /// The link that was added. A Takeout link is saved without its password proof.
+    /// The link that was added.
     public var entryURL: URL
-    /// Where Google last sent us for the bytes. Short-lived, so never saved.
-    public var directURL: URL?
+    /// Worked out from the link until the server gives one.
     public var fileName: String?
-    /// False while `fileName` is only worked out from a link or from another part's name.
-    public var nameConfirmed = false
     public var total: Int64?
     public var received: Int64 = 0
     public var etag: String?
-    /// Times the server began sending from byte 0. Google allows five downloads of each archive.
+    /// Times the server began sending from byte 0.
     public var fullStarts = 0
     /// Times the server agreed to carry on mid-file.
     public var resumes = 0
@@ -36,24 +32,16 @@ public struct Part: Codable, Identifiable, Equatable, Sendable {
     /// The byte ranges that download side by side, or nil for one connection from the start.
     public var segments: [Segment]?
 
-    public init(id: String, job: String, index: Int, entryURL: URL) {
+    public init(id: String, entryURL: URL) {
         self.id = id
-        self.job = job
-        self.index = index
         self.entryURL = entryURL
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, job, index, entryURL, fileName, nameConfirmed, total, received, etag, fullStarts, resumes, status, note,
-             finishedPath, checksum, segments
+        case id, entryURL, fileName, total, received, etag, fullStarts, resumes, status, note, finishedPath, checksum, segments
     }
 
-    public var isTakeout: Bool { job != Self.plainJob }
-
-    public var title: String {
-        if let fileName { return fileName }
-        return isTakeout ? "Part \(index + 1)" : (entryURL.host ?? entryURL.absoluteString)
-    }
+    public var title: String { fileName ?? entryURL.host ?? entryURL.absoluteString }
 
     public var fraction: Double? {
         guard let total, total > 0 else { return nil }

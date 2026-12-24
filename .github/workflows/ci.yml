@@ -13,7 +13,7 @@ jobs:
   test:
     # A Swift package, so there is no project or scheme: `swift test` builds it
     # and runs its two test targets, which need the python3 on the image for
-    # tools/fake_takeout.py. The runner matrix is the one repo-standards'
+    # tools/fake_server.py. The runner matrix is the one repo-standards'
     # ci-matrix check holds every app to: macos-15 and macos-26 with Xcode
     # 26.3, plus xcode-27, the toolchain releases are built with.
     strategy:

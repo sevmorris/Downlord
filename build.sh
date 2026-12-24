@@ -9,7 +9,7 @@ set -euo pipefail
 # release.sh. The bundle is signed ad hoc and not notarized; release.sh signs
 # with the Developer ID and notarizes.
 #
-# --debug builds the one that can talk to tools/fake_takeout.py. Only it gets
+# --debug builds the one that can talk to tools/fake_server.py. Only it gets
 # the key that allows plain http to this Mac; a release never has it.
 
 cd "$(dirname "$0")"

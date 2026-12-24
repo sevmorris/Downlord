@@ -38,7 +38,7 @@ cp "$ICON" "$APP_PATH/Contents/Resources/AppIcon.icns"
 # LSFileQuarantineEnabled: what the app downloads is marked as downloaded, as a
 # browser would mark it, so Gatekeeper still looks at anything run from it.
 # NSDownloadsFolderUsageDescription: the sentence macOS shows when the app first
-# reads Downloads, where it saves archives and looks for a browser's partials.
+# reads Downloads, where it saves what it downloads.
 cat > "$APP_PATH/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -69,7 +69,7 @@ cat > "$APP_PATH/Contents/Info.plist" <<PLIST
     <key>LSFileQuarantineEnabled</key>
     <true/>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Downlord saves your downloads here, and looks for Takeout parts you already have.</string>
+    <string>Downlord saves your downloads here.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

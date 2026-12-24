@@ -48,7 +48,7 @@ final class OldNamesTests: XCTestCase {
         try oldList("Dernlerd", "dernlerd")
         move(["io.github.sevmorris.Dernlerd": ["folder": "/chosen", "ownedFolders": ["/a"]]])
         XCTAssertEqual(defaults.string(forKey: "folder"), "/chosen")
-        XCTAssertEqual(defaults.stringArray(forKey: "ownedFolders"), ["/a"])
+        XCTAssertNil(defaults.object(forKey: "ownedFolders"), "it only served Takeout")
     }
 
     func testDoggyBagWhenDernlerdNeverRan() throws {

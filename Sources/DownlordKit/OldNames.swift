@@ -2,7 +2,6 @@ import Foundation
 
 /// The app was Doggy Bag in 0.1 and Dernlerd in 0.2. Its list and settings come along once, from the newest old name
 /// that was used: Dernlerd 0.2 had already taken in Doggy Bag's, so Doggy Bag is read only when Dernlerd never ran.
-/// The Google sign-in stays behind, in WebKit storage that belongs to the old name.
 public enum OldNames {
     public struct Name: Sendable {
         /// Its folder in Application Support, its defaults domain, and the folder in Downloads it saved to when
@@ -19,7 +18,7 @@ public enum OldNames {
     ]
 
     static let flag = "movedFromOldNames"
-    static let keys = ["folder", "ownedFolders", "maxActive", "connectionsPerFile"]
+    static let keys = ["folder", "maxActive", "connectionsPerFile"]
 
     /// Moves the list into `stateFile`'s folder and copies the settings into `defaults`. `domain` reads an old
     /// name's defaults; tests pass their own.
