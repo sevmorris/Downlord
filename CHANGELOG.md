@@ -4,6 +4,16 @@ All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before tha
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
+## [0.5] — 2026-12-24
+
+Downlord can update itself when it is kept on another drive. This takes effect from the update after this one, because the version you have now installs this one.
+
+**Fixed**
+- **Downlord can update itself when it is kept on another drive.** macOS can report 0 free space there however much is free, and the updater then said there wasn't enough disk space to install the new version. It now goes by the plain free-space figure when that happens.
+
+**Developer**
+- `SelfUpdater.swift`, shared verbatim with the sibling apps, falls back to `volumeAvailableCapacity` when `volumeAvailableCapacityForImportantUsage` is 0. All ten copies changed together.
+
 ## [0.4] — 2026-12-17
 
 Downlord learns to update itself.
