@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 # release.sh — Build, verify, package, and publish a Downlord release.
 #
-# Usage: ./release.sh <version> [--generated-notes] [--skip-tests]
+# Usage: ./release.sh <version> [--allow-red-ci] [--generated-notes] [--skip-tests]
 #   e.g. ./release.sh 0.1
 #
 # Requires: swift, hdiutil, gh (GitHub CLI), git, codesign, xcrun, plutil,
@@ -28,11 +28,13 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-notarytool}"
 # One positional argument (the version) plus optional flags in any position.
 # Anything else — including no arguments, or a second positional that isn't a
 # flag — fails with usage.
+ALLOW_RED_CI=0
 ALLOW_GENERATED_NOTES=0
 SKIP_TESTS=0
 ARGS=()
 for arg in "$@"; do
     case "$arg" in
+        --allow-red-ci)    ALLOW_RED_CI=1 ;;
         --generated-notes) ALLOW_GENERATED_NOTES=1 ;;
         --skip-tests)      SKIP_TESTS=1 ;;
         *)                 ARGS+=("$arg") ;;
@@ -40,9 +42,11 @@ for arg in "$@"; do
 done
 
 if [[ ${#ARGS[@]} -ne 1 ]]; then
-    echo "Usage: $0 <version> [--generated-notes] [--skip-tests]"
+    echo "Usage: $0 <version> [--allow-red-ci] [--generated-notes] [--skip-tests]"
     echo "  e.g. $0 0.1"
     echo ""
+    echo "  --allow-red-ci     Release even when CI has failed for HEAD. An unfinished"
+    echo "                     CI run never stops a release, with or without this."
     echo "  --generated-notes  Release without a curated release-notes file,"
     echo "                     generating notes from commit subjects instead."
     echo "  --skip-tests       Skip the test suite (not recommended; use only when"
@@ -330,21 +334,120 @@ MIN_DECLARED=$(sed -nE 's/.*\.macOS\("([0-9]+(\.[0-9]+){0,2})"\).*/\1/p' "$PROJE
 ok "Package.swift declares macOS $MIN_DECLARED"
 
 # ── CI gate ───────────────────────────────────────────────────────────────────
-# The sibling release scripts refuse to release a commit whose CI run
-# (.github/workflows/ci.yml) is unfinished or red, before anything below runs.
-# This repository is private and has no CI, so the test suite is its only gate,
-# and the release-standards audit marks that guard n/a here. Should a ci.yml
-# arrive, this stops the release until the gate is ported from WaxOnWaxOff's
-# release.sh, the reference; otherwise the new CI would be a check no release
-# ever reads. Taken from Magic Backup Machine's, the other private app.
-step "Verifying CI"
-if [[ -f "$SCRIPT_DIR/.github/workflows/ci.yml" ]]; then
-    fail ".github/workflows/ci.yml exists, but this script has no CI gate — port it from WaxOnWaxOff's release.sh before releasing"
+# Refuse to cut a release from a commit CI has already failed, and never wait for
+# CI: a run with no result yet gets a warning, and the release carries on. That is
+# the owner's decision, for ClipHack on 2026-12-23 and for every app the next day.
+# Until then an unfinished run stopped the release too, and runs were spending 45
+# to 75 minutes, or a whole night, in GitHub's queue. The test suite below still
+# runs on this Mac before anything is built. What it gives up is the macOS
+# versions this Mac does not have, which only CI covers; a failure there now shows
+# up after the release, so look at the run then. Don't put the wait back in.
+#
+# Often there is no run at all: from 2026-12-24 only DoublEnder and WaxOn/WaxOff
+# start CI on every push, and the other apps' ci.yml is started by hand.
+#
+# This sits at the end of preflight deliberately: everything below mutates or
+# costs real time — the test suite runs, the version is bumped and committed, a
+# clean Release build runs, the app and the DMG are notarized, and the branch and
+# tag are pushed. A red CI should cost the operator an API call or two, not a
+# notarization round-trip.
+#
+# HEAD is the right SHA to check. The working-tree-clean assertion above
+# guarantees HEAD fully describes what will be built, and the commits this script
+# makes later (the version bump, and any docs rewrite) do not exist yet — so no
+# run can exist for them. They reach CI only when the push below triggers a fresh
+# run.
+#
+# The filter is on the workflow's path, not its name: `name:` is a field inside
+# ci.yml that can be edited without anyone thinking about this gate. It is also
+# not optional — an unfiltered head_sha query also returns GitHub's built-in
+# "pages build and deployment" run, which is green on commits where CI is red.
+#
+# Multiple CI runs can exist for one SHA (a pull_request run and a push run, for
+# instance). The most recent by created_at wins.
+#
+# The same block in every sibling release.sh with a CI workflow, apart from the
+# name of the repository variable. Change them together.
+RELEASE_SHA=$(git rev-parse HEAD)
+step "Verifying CI for $RELEASE_SHA"
+
+# `gh` itself is already proven present by the tool loop above; authentication is not.
+CI_STATUS=""; CI_CONCLUSION=""; CI_URL=""; CI_PROBLEM=""; CI_PENDING=""; CI_RUN=""
+if ! gh auth status &>/dev/null; then
+    CI_PROBLEM="gh is not authenticated (run 'gh auth login')"
+elif ! CI_RUN=$(gh api "repos/${REPO}/actions/runs?head_sha=${RELEASE_SHA}&per_page=100" \
+        --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml")]
+              | sort_by(.created_at) | last | select(. != null)
+              | "\(.status)\t\(.conclusion)\t\(.html_url)\t\(.id)"' 2>/dev/null); then
+    CI_PROBLEM="could not query GitHub Actions — check network access and repository permissions"
+elif [[ -z "$CI_RUN" ]]; then
+    CI_PENDING="no CI run exists for this commit"
+else
+    IFS=$'\t' read -r CI_STATUS CI_CONCLUSION CI_URL CI_RUN_ID <<<"$CI_RUN"
+    if [[ "$CI_STATUS" != "completed" || "$CI_CONCLUSION" != "success" ]]; then
+        # The run's own word is not enough. It has no conclusion until its last
+        # job ends, so one macOS can have failed while another still waits for a
+        # runner, and a cancelled run says only that. Nor does "failure" mean a
+        # test failed: when GitHub has no Mac to give a job, it cancels the job
+        # and concludes the run a failure. ClipHack's five runs around its 1.41.0
+        # all ended that way on 2026-12-24, with every job that ran green. The
+        # jobs tell these apart. One that never got a runner is cancelled with no
+        # runner and no steps; one cut off part-way has both, and still counts as
+        # a failure when the run says so.
+        if ! CI_JOBS=$(gh api "repos/${REPO}/actions/runs/${CI_RUN_ID}/jobs?per_page=100" \
+                --jq 'def names: map(.name) | join(", ");
+                      def no_runner: .conclusion == "cancelled"
+                          and (.runner_id // 0) == 0 and (.steps // [] | length) == 0;
+                      .jobs
+                      | map(select(.conclusion == "failure" or .conclusion == "timed_out")) as $failed
+                      | map(select(no_runner)) as $waiting
+                      | map(select((no_runner or .conclusion == "success" or .conclusion == "skipped") | not)) as $other
+                      | if ($failed | length) > 0 then "failed\t\($failed | names)"
+                        elif ($waiting | length) > 0 and ($other | length) == 0 then "no-runner\t\($waiting | names)"
+                        else "none\t-" end' 2>/dev/null); then
+            CI_PROBLEM="could not query GitHub Actions — check network access and repository permissions"
+        else
+            IFS=$'\t' read -r CI_VERDICT CI_JOB_NAMES <<<"$CI_JOBS"
+            if [[ "$CI_VERDICT" == "failed" ]]; then
+                CI_PROBLEM="a CI job failed: ${CI_JOB_NAMES}"
+            elif [[ "$CI_STATUS" != "completed" ]]; then
+                CI_PENDING="CI has not finished — status '${CI_STATUS}', nothing failed so far"
+            elif [[ "$CI_CONCLUSION" == "cancelled" ]]; then
+                CI_PENDING="the CI run was cancelled, with nothing failed"
+            elif [[ "$CI_CONCLUSION" == "failure" && "$CI_VERDICT" == "no-runner" ]]; then
+                CI_PENDING="GitHub had no runner for ${CI_JOB_NAMES}, and nothing that ran failed"
+            else
+                CI_PROBLEM="CI concluded '${CI_CONCLUSION}'"
+            fi
+        fi
+    fi
 fi
-ok "No CI workflow in this repository — the test suite is the only gate"
+
+if [[ -n "$CI_PROBLEM" ]]; then
+    if (( ALLOW_RED_CI )); then
+        echo "\n  ⚠ --allow-red-ci — releasing past a failed CI gate" >&2
+        echo "      commit:  $RELEASE_SHA" >&2
+        echo "      reason:  $CI_PROBLEM" >&2
+        [[ -n "$CI_URL" ]] && echo "      run:     $CI_URL" >&2
+        ok "CI gate overridden"
+    else
+        echo "      commit:  $RELEASE_SHA" >&2
+        [[ -n "$CI_URL" ]] && echo "      run:     $CI_URL" >&2
+        fail "$CI_PROBLEM — refusing to release $TAG; re-run with --allow-red-ci to override"
+    fi
+elif [[ -n "$CI_PENDING" ]]; then
+    warn "$CI_PENDING; releasing without it"
+    [[ -n "$CI_URL" ]] && warn "$CI_URL"
+    ok "CI has not failed for $RELEASE_SHA"
+else
+    ok "CI green for $RELEASE_SHA"
+    ok "$CI_URL"
+fi
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
-# The only place these run on their own: there is no CI. They need python3, for
+# The one test run every release is sure to have had, since the gate above does
+# not wait for CI. It is also the one with the Swift toolchain that builds the
+# release. FilmStrip's step, with its escape hatch. The tests need python3, for
 # tools/fake_takeout.py, and no network beyond this Mac.
 #
 # Before the version bump, like every gate above: a failure here leaves nothing

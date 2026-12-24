@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  # By hand only, by the owner's decision on 2026-12-24, for every app but
+  # DoublEnder and WaxOn/WaxOff. GitHub runs five macOS jobs at a time for the
+  # whole account, and the queue had reached a whole night. release.sh runs
+  # the same suite on this Mac before it builds.
+  # Start it with `gh workflow run ci.yml` before a release that could behave
+  # differently on a macOS this Mac does not run.
+  workflow_dispatch:
+
+jobs:
+  test:
+    # A Swift package, so there is no project or scheme: `swift test` builds it
+    # and runs its two test targets, which need the python3 on the image for
+    # tools/fake_takeout.py. The runner matrix is the one repo-standards'
+    # ci-matrix check holds every app to: macos-15 and macos-26 with Xcode
+    # 26.3, plus xcode-27, the toolchain releases are built with.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            xcode: '26.3'
+          - os: macos-26
+            xcode: '26.3'
+          - os: xcode-27
+            xcode: '27.3'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ matrix.xcode }}
+
+      - name: Test
+        # A healthy run takes well under a minute; bound it so a hang fails fast.
+        timeout-minutes: 10
+        run: swift test

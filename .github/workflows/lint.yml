@@ -1,0 +1,34 @@
+name: Lint
+
+# The shell scripts' checks, apart from ci.yml, whose Mac tests are started by
+# hand: these need no Mac and take seconds, so they still run on every push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to a pull request cancels the run before it (repo-standards'
+# ci-cancel).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  lint-shell:
+    # Ubuntu rather than macOS: shellcheck ships on the runner image, and this
+    # job needs no Xcode, so it finishes long before the tests do.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+
+      - name: shellcheck the bash scripts
+        run: shellcheck build.sh scripts/*.sh
+
+      - name: Syntax-check release.sh
+        # release.sh is zsh (glob qualifiers such as `.DS_Store(N)`), which
+        # shellcheck refuses outright. zsh's own parser is the check that applies.
+        run: zsh -n release.sh

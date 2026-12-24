@@ -4,6 +4,13 @@ All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before tha
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
+## [Unreleased]
+
+**Developer**
+- Downlord has CI: its tests on macOS 15, 26 and 27, started by hand with `gh workflow run ci.yml`. `release.sh` stops when a commit's CI run has failed, never waits for one, and takes `--allow-red-ci`.
+- The shell scripts are checked on every push and pull request.
+- The sibling apps' shared-files checks compare against Downlord's copies.
+
 ## [0.5] — 2026-12-24
 
 Downlord can update itself when it is kept on another drive. This takes effect from the update after this one, because the version you have now installs this one.
