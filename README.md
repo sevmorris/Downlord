@@ -63,7 +63,8 @@ that unfinished files are found. Google's sign-in doesn't come across: sign in a
 ## Develop
 
 - `swift test` runs every failure above against `tools/fake_takeout.py`, which plays Takeout and, at
-  `/files/<n>/<name>`, any other file server.
+  `/files/<n>/<name>`, any other file server. CI runs the same tests on macOS 15, 26 and 27 only when you start it,
+  with `gh workflow run ci.yml`.
 - `./build.sh` builds the app into `build/` (`--debug` for a build that can talk to the fake server).
 - `./release.sh <version>` tests, builds, notarizes and publishes a release. Write `release-notes/v<version>.md` first.
 - `python3 tools/icon/make-appicon.py` draws the icon into `assets/AppIcon.icns`.
