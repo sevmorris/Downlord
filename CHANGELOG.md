@@ -4,16 +4,21 @@ All notable changes to Downlord, called Dernlerd in 0.2 and Doggy Bag before tha
 
 Write a version's entry before releasing it, and put the same prose in `release-notes/v<version>.md`: `release.sh` publishes that file as the release's notes, and stops before building anything when it is absent.
 
-## [Unreleased]
+## [0.6] — 2026-12-24
 
 Downlord is a download manager and nothing else: Google Takeout is gone.
 
+**Before you update:** if you have a Takeout export on the go, finish it with 0.5 first.
+
 **Removed**
-- **Google Takeout.** The Takeout window, its Google sign-in, Grab All Links, Add Parts… and the search for parts you already have are gone. Takeout links need a Google sign-in, so download those exports in a browser. If you have an export on the go, finish it with 0.5 before you update.
+- **Google Takeout.** The Takeout window, its Google sign-in, Grab All Links, Add Parts… and the search for parts you already have are gone. Takeout links need a Google sign-in, so download those exports in a browser.
 
 **Changed**
 - Unfinished Takeout parts stay in the list after the update, marked as failed. Their partial files stay in the `Incomplete` folder until you remove the parts.
-- A server that wants you to sign in first is named as the reason a download failed.
+- When a server wants you to sign in first, Downlord now says that's why the download failed.
+
+**If you signed in to Google in Downlord**
+- 0.6 never uses that sign-in, but the update doesn't delete it. To end it, sign Downlord's session out under "Your devices" in your Google Account. To delete what's left on your Mac, quit Downlord and move these two items in your `Library` folder to the Trash: `WebKit/io.github.sevmorris.Downlord` and `HTTPStorages/io.github.sevmorris.Downlord.binarycookies`. If you signed in with an older version, the names end in `Dernlerd` or `DoggyBag` instead.
 
 **Developer**
 - `tools/fake_takeout.py` is now `tools/fake_server.py`, a file server that misbehaves on request. The recovery tests that used Takeout links use plain ones, with new tests for redirects, sign-in refusals and lists saved by 0.5.
