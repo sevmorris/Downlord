@@ -7,7 +7,8 @@ every request for a file.
 Usage: fake_server.py [--size BYTES] [--port P] [--rate BYTES_PER_SEC] [--faults JSON]
 
 Faults are per file number, e.g. {"1": {"drop_after": 400000, "drops": 3}}:
-  drop_after/drops  hang up after that many bytes, that many times
+  drop_after/drops  hang up after that many bytes, that many times, once they have had time to arrive
+  drop_at_once      hang up without that wait, so that some or all of those bytes may be lost
   drop_grows        each drop comes that much later than the one before
   stall_after/stalls  go silent after that many bytes, that many times
   no_range          ignore Range and start from 0 every time
@@ -135,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not chunk:
                     if stall is not None and sent >= stall:
                         time.sleep(30)
+                    # When a connection ends, macOS can throw away bytes it has received and not
+                    # yet handed to the app. On GitHub's Macs that was all of them, most times.
+                    if cut is not None and sent >= cut and not fault.get("drop_at_once"):
+                        self.wfile.flush()
+                        time.sleep(0.25)
                     break
                 self.wfile.write(chunk)
                 sent += len(chunk)

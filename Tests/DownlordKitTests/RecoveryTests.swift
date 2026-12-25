@@ -87,6 +87,18 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(try saved(part), clean)
     }
 
+    /// macOS may throw away what it had received when a connection ends, so nothing here says how much was kept.
+    func testFinishesWhenADropLosesWhatWasOnItsWay() async throws {
+        try startServer(faults: #"{"0": {"drop_after": 500000, "drops": 3, "drop_at_once": true}}"#)
+        let queue = makeQueue(connections: 1)
+        queue.add([file(0)])
+        try await wait(queue) { $0.parts[0].status == .done }
+        let part = queue.parts[0]
+        XCTAssertEqual(part.fullStarts + part.resumes, 4)
+        let clean = try await original(0)
+        XCTAssertEqual(try saved(part), clean)
+    }
+
     func testResumesThroughARedirect() async throws {
         try startServer(faults: #"{"0": {"redirect": true, "drop_after": 500000, "drops": 2}}"#)
         let queue = makeQueue(connections: 1)
