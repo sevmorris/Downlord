@@ -17,6 +17,7 @@ Downlord is a download manager and nothing else: Google Takeout is gone.
 
 **Developer**
 - `tools/fake_takeout.py` is now `tools/fake_server.py`, a file server that misbehaves on request. The recovery tests that used Takeout links use plain ones, with new tests for redirects, sign-in refusals and lists saved by 0.5.
+- The fake server gives what it has sent a moment to arrive before it hangs up. When a connection ends, macOS can throw away bytes it hasn't handed over yet, which failed the resume tests on GitHub's Macs. A test of its own covers a drop that loses them.
 - Downlord has CI: its tests on macOS 15, 26 and 27, started by hand with `gh workflow run ci.yml`. `release.sh` stops when a commit's CI run has failed, never waits for one, and takes `--allow-red-ci`.
 - The fake server starts without looking up the Mac's own name, and CI logs each test as it finishes.
 - The shell scripts are checked on every push and pull request.
